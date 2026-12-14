@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="LevelData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/level_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "Cider Square"
+region = 3
+harvest = 3
+layout_seed = 4973
+layout = 4
+columns = 10
+duration_sec = 100
+target_percent = 75

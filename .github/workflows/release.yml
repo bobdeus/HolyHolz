@@ -1,0 +1,81 @@
+name: Release HolyHolz
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to rebuild, such as v1.2.3
+        required: true
+        type: string
+permissions: {}
+jobs:
+  release-please:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      created: ${{ steps.release.outputs.release_created }}
+      tag: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - uses: googleapis/release-please-action@v4
+        id: release
+        with:
+          target-branch: master
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+  signed-apk:
+    needs: release-please
+    if: always() && (needs.release-please.outputs.created == 'true' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.release-please.outputs.tag || inputs.tag }}
+    steps:
+      - name: Validate version and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)$ ]]
+          code=$(( BASH_REMATCH[1]*10000 + BASH_REMATCH[2]*100 + BASH_REMATCH[3] ))
+          (( code > 0 && code <= 2100000000 ))
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+          echo "CODE=$code" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+      - uses: ./.github/actions/setup
+      - name: Stamp and import
+        run: |
+          set -euo pipefail
+          sed -i -E "s/^version\/name=.*/version\/name=\"$VERSION\"/;s/^version\/code=.*/version\/code=$CODE/" export_presets.cfg
+          sed -i -E "s/^config\/version=.*/config\/version=\"$VERSION\"/" project.godot
+          godot --headless --import 2>&1 | tee "$RUNNER_TEMP/import.log"
+          ! grep -E '^(SCRIPT ERROR|ERROR):' "$RUNNER_TEMP/import.log"
+      - name: Sign and verify APK
+        env:
+          KEY_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: ${{ runner.temp }}/holyholz-release.p12
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          trap 'rm -f "$GODOT_ANDROID_KEYSTORE_RELEASE_PATH"' EXIT
+          printf '%s' "$KEY_B64" | base64 -d > "$GODOT_ANDROID_KEYSTORE_RELEASE_PATH"
+          test -s "$GODOT_ANDROID_KEYSTORE_RELEASE_PATH"
+          mkdir -p build/android
+          apk="build/android/HolyHolz-$VERSION.apk"
+          godot --headless --export-release Android "$apk"
+          test -s "$apk"
+          "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/certificate.txt"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: a6fcbf113964ae8be6d15b079eb44de43a0fd8096e072bb28e7272bb822b471e' "$RUNNER_TEMP/certificate.txt"
+      - name: Attach APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" "build/android/HolyHolz-$VERSION.apk" --clobber

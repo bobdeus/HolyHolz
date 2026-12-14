@@ -1,0 +1,31 @@
+name: Android PR build
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  debug-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Import and launch
+        run: |
+          set -euo pipefail
+          godot --headless --import 2>&1 | tee "$RUNNER_TEMP/import.log"
+          godot --headless --quit-after 6 2>&1 | tee "$RUNNER_TEMP/boot.log"
+          ! grep -E '^(SCRIPT ERROR|ERROR):' "$RUNNER_TEMP"/{import,boot}.log
+      - name: Export debug APK
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ runner.temp }}/debug.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          keytool -genkeypair -keystore "$GODOT_ANDROID_KEYSTORE_DEBUG_PATH" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug"
+          mkdir -p build/android
+          godot --headless --export-debug Android build/android/HolyHolz-debug.apk
+          "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify build/android/HolyHolz-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HolyHolz-debug
+          path: build/android/HolyHolz-debug.apk
+          if-no-files-found: error

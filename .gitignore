@@ -1,0 +1,7 @@
+.godot/
+build/
+.signing/
+*.keystore
+*.jks
+*.p12
+export_credentials.cfg

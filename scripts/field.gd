@@ -1,0 +1,394 @@
+class_name Clearing
+extends Node3D
+
+signal collected(points: int, combo: int, gift: String, big: bool)
+signal finished
+signal steered
+const START_RADIUS := 0.055
+const BAND_IN := [0.18,0.85,2.25,4.7,8.9,15.8,27.0]
+const BAND_OUT := [1.5,3.6,6.8,11.5,18.5,27.0,35.0]
+const BASE_COUNTS := [40,33,28,23,18,13,5]
+var stage: int
+var radius := START_RADIUS
+var extent: float
+var total := 0
+var eaten := 0
+var score := 0
+var seconds: float
+var combo := 0
+var max_combo := 0
+var combo_left := 0.0
+var magnet_left := 0.0
+var speed_left := 0.0
+var speed_charges := 0
+var magnet_charges := 0
+var roam_time := 0.0
+var creatures: Array[FieldProp] = []
+var elapsed_volume := 0.0
+var fitting_tier := 0
+var new_size_left := 0.0
+var since_swallow := 0.0
+var guide_left := 0.0
+var guide_text := ""
+var pulse := 0.0
+var started_moving := false
+var ending := false
+var anchor := Vector2.ZERO
+var pointer := -1
+var drag := Vector2.ZERO
+var hole := Node3D.new()
+var sensor := Area3D.new()
+var shape := CylinderShape3D.new()
+var pit := Node3D.new()
+var near: Array[FieldProp] = []
+var falling: Array[FieldProp] = []
+var ground_mat := ShaderMaterial.new()
+var pit_mat := ShaderMaterial.new()
+var shadow_mat := ShaderMaterial.new()
+var lot_mat := ShaderMaterial.new()
+var shadows := MultiMesh.new()
+var camera := Camera3D.new()
+var kit := PropKit.new()
+var pack: LevelData
+var region: int
+var rng := RandomNumberGenerator.new()
+var camera_center := Vector3.ZERO
+
+func _ready() -> void:
+	pack = Routes.STAGES[stage]
+	region = pack.region
+	rng.seed = pack.layout_seed
+	seconds = pack.duration_sec
+	extent = 41.0+(pack.columns-8)*1.2
+	lot_mat.shader = preload("res://shaders/lot.gdshader")
+	lot_mat.set_shader_parameter("region",region)
+	lot_mat.set_shader_parameter("paving",Routes.color(region,0).lerp(Color("b39578"),0.47))
+	lot_mat.set_shader_parameter("marking",Routes.color(region,2))
+	build_land()
+	build_hole()
+	plant()
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.keep_aspect = Camera3D.KEEP_WIDTH
+	camera.size = 2.0
+	add_child(camera)
+	camera.current = true
+	update_camera(1.0)
+
+func solid(mesh: Mesh, parent: Node3D, at: Vector3, material: Material) -> MeshInstance3D:
+	var obj := MeshInstance3D.new()
+	obj.mesh = mesh
+	obj.material_override = material
+	obj.position = at
+	parent.add_child(obj)
+	return obj
+
+func collision(parent: CollisionObject3D, size: Vector3, at: Vector3) -> CollisionShape3D:
+	var collider := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = size
+	collider.shape = box
+	collider.position = at
+	parent.add_child(collider)
+	return collider
+
+func build_land() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Routes.color(region,0)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("fff3d9")
+	env.ambient_light_energy = 0.54
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	var world := WorldEnvironment.new()
+	world.environment = env
+	add_child(world)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-57,-32,0)
+	sun.light_energy = 0.69
+	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 55
+	add_child(sun)
+	var land := PlaneMesh.new()
+	land.size = Vector2.ONE * (extent*2+90)
+	ground_mat.shader = preload("res://shaders/ground.gdshader")
+	ground_mat.set_shader_parameter("soil",Routes.color(region,0))
+	ground_mat.set_shader_parameter("ink",Routes.color(region,1))
+	ground_mat.set_shader_parameter("gold",Routes.color(region,2))
+	ground_mat.set_shader_parameter("extent",extent)
+	ground_mat.set_shader_parameter("region",region)
+	var terrain := load("res://assets/art/ground/%s.webp" % PropKit.THEMES[region]) as Texture2D
+	ground_mat.set_shader_parameter("terrain",terrain)
+	lot_mat.set_shader_parameter("terrain",terrain)
+	ground_mat.set_shader_parameter("route",float(pack.layout))
+	solid(land,self,Vector3.ZERO,ground_mat)
+	var floor_body := StaticBody3D.new()
+	floor_body.collision_layer = 1
+	floor_body.collision_mask = 0
+	add_child(floor_body)
+	collision(floor_body,Vector3(land.size.x,0.50,land.size.y),Vector3(0,-0.25,0))
+	# Outside the chalk boundary the landscape is scenery.
+	for i in 52:
+		var axis := rng.randf_range(-extent-6,extent+6)
+		var outer := extent + rng.randf_range(2.8,7.0)
+		var p := Vector3(axis,0,outer)
+		match i%4:
+			1: p = Vector3(-outer,0,axis)
+			2: p = Vector3(axis,0,-outer)
+			3: p = Vector3(outer,0,axis)
+		var kinds := [[11,15,5],[9,19,6],[0,3,14],[14,15,14]]
+		var deco := kit.illustration(region,kinds[region][i%3],rng.randf_range(1.3,2.4))
+		deco.flip_h = rng.randf()>0.5
+		deco.position += p
+		add_child(deco)
+
+func build_hole() -> void:
+	add_child(hole)
+	hole.add_child(pit)
+	var floor_mesh := PlaneMesh.new()
+	floor_mesh.size = Vector2(3.5,3.5)
+	pit_mat.shader = preload("res://shaders/pit.gdshader")
+	solid(floor_mesh,pit,Vector3(0,-0.30,0),pit_mat).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var body := StaticBody3D.new()
+	body.collision_layer = 4
+	body.collision_mask = 0
+	pit.add_child(body)
+	collision(body,Vector3(2.4,0.2,2.4),Vector3(0,-5,0))
+	shape.height = 8.0
+	sensor.collision_layer = 8
+	sensor.collision_mask = 2
+	var area_shape := CollisionShape3D.new()
+	area_shape.shape = shape
+	sensor.add_child(area_shape)
+	hole.add_child(sensor)
+	sensor.body_entered.connect(on_near)
+	sensor.body_exited.connect(on_far)
+	resize_pit()
+
+func plant() -> void:
+	var n: int = pack.columns
+	shadows.transform_format = MultiMesh.TRANSFORM_3D
+	var quad := PlaneMesh.new()
+	quad.size = Vector2.ONE
+	shadows.mesh = quad
+	var counts: Array[int] = []
+	for tier in BASE_COUNTS.size():
+		counts.append(BASE_COUNTS[tier]+(n-8)*(1 if tier>=4 else 2))
+	shadows.instance_count = counts.reduce(func(a: int,b: int): return a+b,0)
+	var shadow_field := MultiMeshInstance3D.new()
+	shadow_field.multimesh = shadows
+	shadow_mat.shader = preload("res://shaders/contact.gdshader")
+	shadow_field.material_override = shadow_mat
+	shadow_field.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(shadow_field)
+	# Reserve the town first, then fit successively smaller objects around it.
+	var occupied: Array[Vector3] = []
+	for tier in range(counts.size()-1,-1,-1):
+		var choices: Array = PropKit.TIERS[region][tier]
+		if region==3 and tier<PropKit.ORCHARD_HARVESTS[pack.harvest].size():
+			choices = PropKit.ORCHARD_HARVESTS[pack.harvest][tier]
+		var first := rng.randi_range(0,choices.size()-1)
+		var phase := rng.randf_range(-PI,PI)
+		for i in counts[tier]:
+			var pos := find_patch(tier,i,counts[tier],phase,occupied)
+			var prop := FieldProp.new()
+			prop.build(kit,region,choices[(first+i)%choices.size()],tier)
+			prop.position = Vector3(pos.x,0.004,pos.y)
+			prop.rotation.y = rng.randf_range(-PI,PI)
+			prop.model.flip_h = cos(prop.rotation.y)<0.0
+			prop.home = prop.position
+			prop.gait = rng.randf()*TAU
+			prop.shadow_index = occupied.size()
+			add_child(prop)
+			if tier==6:
+				var apron := PlaneMesh.new()
+				apron.size = Vector2(2.8,2.9)*prop.footprint
+				var lot := solid(apron,self,Vector3(pos.x,0.007,pos.y),lot_mat)
+				lot.rotation.y = prop.rotation.y
+				lot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if prop.alive: creatures.append(prop)
+			update_shadow(prop)
+			occupied.append(Vector3(pos.x,prop.footprint,pos.y))
+			total += prop.clear_weight
+
+func find_patch(tier: int, index: int, count: int, phase: float, occupied: Array[Vector3]) -> Vector2:
+	var footprint: float = PropKit.RADII[tier]
+	var angle := phase+TAU*index/count
+	var best := Vector2.ZERO
+	var best_gap := -INF
+	for attempt in 32:
+		var a := angle+rng.randf_range(-0.5,0.5)*minf(1.0,(attempt+1.0)*TAU/count)
+		var r := rng.randf_range(BAND_IN[tier],BAND_OUT[tier])
+		if tier==0 and index%5==0: r = rng.randf_range(0.25,0.58)
+		var dir := Vector2.from_angle(a)
+		match pack.layout:
+			0: r *= 0.90+0.10*cos(3*a)
+			1: dir /= maxf(absf(dir.x),absf(dir.y))
+			2: a += r*0.065; dir = Vector2.from_angle(a)
+			3: dir.x *= 0.76+0.22*absf(sin(2*a))
+			4: dir.y *= 0.78+0.19*absf(cos(3*a))
+		var pos := (dir*r).clamp(Vector2.ONE*(-extent+footprint),Vector2.ONE*(extent-footprint))
+		var gap := INF
+		for other in occupied:
+			var safe_range := (other.y+footprint)*1.18
+			gap = minf(gap,pos.distance_squared_to(Vector2(other.x,other.z))/(safe_range*safe_range))
+		if gap>=1: return pos
+		if gap>best_gap:
+			best = pos
+			best_gap = gap
+	return best
+
+func update_shadow(prop: FieldProp) -> void:
+	var width := prop.footprint*2.18
+	var pos := prop.position
+	pos.y = minf(0.014,prop.footprint*0.04)
+	pos += Vector3(width*0.10,0,width*0.04)
+	shadows.set_instance_transform(prop.shadow_index,Transform3D(Basis.from_scale(Vector3(width,1,width*0.83)),pos))
+
+func on_near(body: Node3D) -> void:
+	if body is FieldProp and not body.falling and not near.has(body):
+		near.append(body)
+
+func on_far(body: Node3D) -> void:
+	if body is FieldProp:
+		near.erase(body)
+		if not body.falling and is_instance_valid(body):
+			body.set_deferred("freeze",true)
+
+func resize_pit() -> void:
+	pit.scale = Vector3(radius,minf(radius,1.0),radius)
+	shape.radius = radius * (3.1 if magnet_left > 0 else 1.85)
+	ground_mat.set_shader_parameter("radius",radius)
+	shadow_mat.set_shader_parameter("radius",radius)
+	lot_mat.set_shader_parameter("radius",radius)
+
+func stop_input() -> void:
+	pointer = -1
+	drag = Vector2.ZERO
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and not event.pressed and event.index == pointer:
+		stop_input()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if ending: return
+	if event is InputEventScreenTouch:
+		if event.pressed and pointer == -1:
+			pointer = event.index
+			anchor = event.position
+		elif not event.pressed and event.index == pointer:
+			stop_input()
+	elif event is InputEventScreenDrag and pointer == event.index:
+		drag = ((event.position-anchor)/66.0).limit_length(1)
+
+func _physics_process(dt: float) -> void:
+	if ending: return
+	var keys := Vector2(
+		int(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT))-int(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)),
+		int(Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN))-int(Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)))
+	var dir := drag if pointer!=-1 else keys.limit_length(1)
+	if not started_moving and dir.length_squared()>0.005:
+		started_moving = true
+		speed_left = speed_charges*Journal.BOOST_SECONDS
+		magnet_left = magnet_charges*Journal.BOOST_SECONDS
+		resize_pit()
+		steered.emit()
+	if not started_moving: return
+	since_swallow += dt
+	new_size_left = maxf(0,new_size_left-dt)
+	guide_left -= dt
+	if since_swallow>=1.6 and guide_left<=0:
+		guide_left = 0.35
+		guide_text = find_food()
+	var speed := (0.54 + sqrt(radius)*2.6 + radius*0.62) * (1.5 if speed_left>0 else 1.0)
+	var pos := hole.position + Vector3(dir.x,0,dir.y)*speed*dt
+	var limit := extent-radius
+	hole.position = Vector3(clampf(pos.x,-limit,limit),0,clampf(pos.z,-limit,limit))
+	ground_mat.set_shader_parameter("center",Vector2(hole.position.x,hole.position.z))
+	shadow_mat.set_shader_parameter("center",Vector2(hole.position.x,hole.position.z))
+	lot_mat.set_shader_parameter("center",Vector2(hole.position.x,hole.position.z))
+	pulse = move_toward(pulse,0,dt*3.5)
+	ground_mat.set_shader_parameter("pulse",pulse)
+	pit_mat.set_shader_parameter("pulse",pulse)
+	var had_magnet := magnet_left>0
+	magnet_left = maxf(0,magnet_left-dt)
+	speed_left = maxf(0,speed_left-dt)
+	if had_magnet and magnet_left==0: resize_pit()
+	roam_time += dt
+	for animal in creatures:
+		if not animal.falling and animal.home.distance_squared_to(hole.position)<camera.size*camera.size*1.6:
+			animal.roam(roam_time,dt,hole.position)
+			update_shadow(animal)
+	combo_left -= dt
+	for prop in near:
+		if prop.falling: continue
+		update_shadow(prop)
+		var pull := hole.position-prop.position
+		pull.y = 0
+		var dist := pull.length()
+		if prop.footprint < radius*0.95:
+			prop.freeze = false
+			if dist < radius-prop.footprint*0.10:
+				prop.drop()
+				shadows.set_instance_transform(prop.shadow_index,Transform3D(Basis.IDENTITY,Vector3(0,-30,0)))
+				falling.append(prop)
+			else:
+				prop.apply_central_force(pull.normalized()*prop.mass*(34 if magnet_left>0 else 18))
+		elif dist < radius+prop.footprint*0.15:
+			prop.freeze = false
+			prop.rock(Time.get_ticks_msec())
+	for i in range(falling.size()-1,-1,-1):
+		var prop := falling[i]
+		if prop.sink(hole.position):
+			falling.remove_at(i)
+			consume(prop)
+	seconds = maxf(0,seconds-dt)
+	update_camera(1.0-exp(-dt*7))
+	if seconds<=0 or eaten>=total:
+		ending = true
+		finished.emit()
+
+func consume(prop: FieldProp) -> void:
+	if prop.counted: return
+	prop.counted = true
+	near.erase(prop)
+	if prop.alive: creatures.erase(prop)
+	eaten += prop.clear_weight
+	elapsed_volume += prop.volume
+	radius = pow(pow(START_RADIUS,3)+elapsed_volume*2.05,1.0/3.0)
+	since_swallow = 0.0
+	guide_text = ""
+	while fitting_tier+1 < PropKit.RADII.size() and PropKit.RADII[fitting_tier+1] < radius*0.95:
+		fitting_tier += 1
+		new_size_left = 2.3
+	pulse = 1.0
+	combo = mini(5,combo+1) if combo_left>0 else 1
+	combo_left = 0.6
+	max_combo = maxi(combo,max_combo)
+	resize_pit()
+	var gain := prop.points*combo
+	score += gain
+	collected.emit(gain,combo,prop.specimen if prop.tier==6 else "",prop.tier>=4)
+	prop.queue_free()
+
+func find_food() -> String:
+	var closest: FieldProp
+	var best := INF
+	for child in get_children():
+		var prop := child as FieldProp
+		if not prop or prop.falling or prop.tier>fitting_tier: continue
+		var dist := hole.position.distance_squared_to(prop.position)
+		if dist<best:
+			best = dist
+			closest = prop
+	if not closest: return ""
+	var delta := closest.position-hole.position
+	var octant := posmod(roundi(atan2(delta.z,delta.x)/(PI/4)),8)
+	var arrow: String = ["→","↘","↓","↙","←","↖","↑","↗"][octant]
+	return "%s  %s" % [arrow,closest.specimen]
+
+func update_camera(blend: float) -> void:
+	camera_center = camera_center.lerp(hole.position,blend)
+	camera.size = lerpf(camera.size,0.74+radius*6.2,blend)
+	camera.position = camera_center+Vector3(0,1.10,1.16)*maxf(4.0,camera.size)
+	camera.look_at(camera_center)

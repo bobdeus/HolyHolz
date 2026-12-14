@@ -1,0 +1,54 @@
+name: Prepare Godot for Android
+description: Install the pinned editor and matching prebuilt Android export templates
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '17'
+    - uses: actions/cache@v4
+      id: cache
+      with:
+        path: |
+          ~/.local/bin/godot
+          ~/.local/share/godot/export_templates/4.8.stable
+        key: godot-4.8-stable-android-linux-x86_64-v1
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        release=4.8-stable
+        base="https://github.com/godotengine/godot-builds/releases/download/$release"
+        bin="Godot_v${release}_linux.x86_64"
+        templates="Godot_v${release}_export_templates.tpz"
+        work=$(mktemp -d)
+        cd "$work"
+        for file in "$bin.zip" "$templates" SHA512-SUMS.txt; do
+          curl -fsSL --retry 4 "$base/$file" -o "$file"
+        done
+        awk -v bin="$bin.zip" -v tpl="$templates" '$2==bin || $2==tpl' SHA512-SUMS.txt > selected.sums
+        test "$(wc -l < selected.sums)" -eq 2
+        sha512sum -c selected.sums
+        unzip -q "$bin.zip"
+        install -Dm755 "$bin" "$HOME/.local/bin/godot"
+        dest="$HOME/.local/share/godot/export_templates/4.8.stable"
+        mkdir -p "$dest"
+        unzip -jq "$templates" templates/android_debug.apk templates/android_release.apk templates/version.txt -d "$dest"
+    - shell: bash
+      run: |
+        set -euo pipefail
+        tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+        if [[ -x "$tools/android" ]]; then
+          "$tools/android" --sdk="$ANDROID_HOME" sdk install platform-tools platforms/android-36 build-tools/36.1.0
+        else
+          "$tools/sdkmanager" "platform-tools" "platforms;android-36" "build-tools;36.1.0"
+        fi
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        mkdir -p "$HOME/.config/godot"
+        cat > "$HOME/.config/godot/editor_settings-4.8.tres" <<EOF
+        [gd_resource type="EditorSettings" format=3]
+        [resource]
+        export/android/android_sdk_path = "$ANDROID_HOME"
+        export/android/java_sdk_path = "$JAVA_HOME"
+        EOF
