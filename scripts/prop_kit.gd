@@ -17,7 +17,6 @@ const TIERS := [
 ]
 const RADII := [0.035,0.095,0.23,0.58,1.38,3.0,6.2]
 const POINTS := [2,5,12,30,80,210,650]
-const CREATURES := ["Ladybird","Field mouse","Red squirrel","Snowshoe hare","Tree frog","Sand crab","Herring gull","Hermit crab","Glow mite","Moon hare","Lunar moth","Bumblebee","Cottontail","Mallard"]
 const ORCHARD_HARVESTS := [
 	[[0,1,18,19,24,0,0],[2,3,4,5,25,2]],
 	[[24,1,18,19,0],[25,4,5,25,3,25]],
@@ -28,6 +27,8 @@ const THEMES := ["timber","coast","space","orchard"]
 const CLEAR_WEIGHTS := [1,2,3,5,8,13,21]
 
 var sheets := {}
+var skins := {}
+var creature_materials := {}
 var regions: Dictionary
 
 func _init() -> void:
@@ -50,3 +51,18 @@ func illustration(theme: int, kind: int, footprint: float) -> Sprite3D:
 	sprite.offset.y = cell[3]*0.45
 	sprite.position.y = cell[3]*sprite.pixel_size*0.045
 	return sprite
+
+func animate_creature(theme: int, specimen: String, sprite: Sprite3D) -> CreatureMotion:
+	if not creature_materials.has(theme):
+		var material := ShaderMaterial.new()
+		material.shader = preload("res://shaders/creature.gdshader")
+		material.set_shader_parameter("sheet",sprite.texture)
+		creature_materials[theme] = material
+	var key := "%d/%s" % [theme,specimen]
+	if not skins.has(key):
+		skins[key] = CreatureMotion.make_skin(specimen,sprite,creature_materials[theme])
+	var creature := CreatureMotion.new()
+	creature.setup(specimen,sprite,skins[key])
+	sprite.layers = 0
+	sprite.add_child(creature)
+	return creature

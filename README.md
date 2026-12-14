@@ -4,7 +4,7 @@ A portrait arcade game for Android. Drag an 11-centimetre hole through an orchar
 
 ## Play
 
-Install the signed `HolyHolz-0.3.0.apk` on an Android 7 or newer arm64 or x86-64 device. Allow your browser or file manager to install unknown apps if Android prompts. The package, `com.holyholz.arcade`, and release key support in-place upgrades and preserve the field journal.
+Install the signed APK from [GitHub Releases](https://github.com/bobdeus/HolyHolz/releases/latest) on an Android 7 or newer arm64 or x86-64 device. Allow your browser or file manager to install unknown apps if Android prompts. The package, `com.holyholz.arcade`, and release key support in-place upgrades and preserve the field journal.
 
 Drag anywhere in the clearing to steer. Drag farther to move faster. Lift to stop. On desktop, use the mouse, arrow keys or WASD. The pause button, Android Back and the P key pause the clock.
 
@@ -16,7 +16,7 @@ Before each run, the camp shop sells speed-ups and magnets for 200 coins per cha
 
 Open `project.godot` in Godot 4.8 stable and press F6 with the main scene open, or F5 from anywhere in the project. The project uses GDScript, the Mobile renderer and Jolt physics.
 
-Each clearing has an editable resource in `data/levels/`. Its seed, layout, population, harvest, timer and target feed the shared clearing scene. Each region has an illustrated cast, painted terrain and cover art. Creatures roam the 3D field and sound effects are synthesized in-game. See [credits](CREDITS.md).
+Each clearing has an editable resource in `data/levels/`. Its seed, layout, population, harvest, timer and target feed the shared clearing scene. Each region has an illustrated cast, painted terrain and cover art. All 14 creature species animate their original paintings as they roam. Sound effects are synthesized in-game. See [credits](CREDITS.md).
 
 ## Build an APK
 

@@ -293,6 +293,11 @@ func _physics_process(dt: float) -> void:
 		magnet_left = magnet_charges*Journal.BOOST_SECONDS
 		resize_pit()
 		steered.emit()
+	roam_time += dt
+	for animal in creatures:
+		if not animal.falling and animal.home.distance_squared_to(hole.position)<camera.size*camera.size*1.6:
+			animal.roam(roam_time,dt,hole.position)
+			update_shadow(animal)
 	if not started_moving: return
 	since_swallow += dt
 	new_size_left = maxf(0,new_size_left-dt)
@@ -314,11 +319,6 @@ func _physics_process(dt: float) -> void:
 	magnet_left = maxf(0,magnet_left-dt)
 	speed_left = maxf(0,speed_left-dt)
 	if had_magnet and magnet_left==0: resize_pit()
-	roam_time += dt
-	for animal in creatures:
-		if not animal.falling and animal.home.distance_squared_to(hole.position)<camera.size*camera.size*1.6:
-			animal.roam(roam_time,dt,hole.position)
-			update_shadow(animal)
 	combo_left -= dt
 	for prop in near:
 		if prop.falling: continue
