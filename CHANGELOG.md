@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.4](https://github.com/bobdeus/HolyHolz/compare/v0.3.1...v0.3.4) (2026-12-15)
+
+
+### Bug Fixes
+
+* balance hole growth and keep large structures upright ([4d0574c](https://github.com/bobdeus/HolyHolz/commit/4d0574c33ad0b2e582c1e5f708b4a2a86236fdbb))
+
 ## [0.3.1](https://github.com/bobdeus/HolyHolz/compare/v0.3.0...v0.3.1) (2026-12-14)
 
 
