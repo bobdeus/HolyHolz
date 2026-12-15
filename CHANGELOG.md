@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.5](https://github.com/bobdeus/HolyHolz/compare/v0.3.4...v0.3.5) (2026-12-15)
+
+
+### Features
+
+* check for public Android updates and install signed releases ([dd0267b](https://github.com/bobdeus/HolyHolz/commit/dd0267b74ffdc8a73b7f79ada1cf0cb11d1759d3))
+
 ## [0.3.4](https://github.com/bobdeus/HolyHolz/compare/v0.3.1...v0.3.4) (2026-12-15)
 
 
