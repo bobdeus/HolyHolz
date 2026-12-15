@@ -1,5 +1,6 @@
 extends Node
 
+const AndroidUpdates := preload("res://scripts/android_updates.gd")
 const PAPER := Color("f6efdd")
 const INK := Color("233c31")
 const MUTED := Color("54675a")
@@ -35,6 +36,8 @@ var result_stars := 0
 var result_coins := 0
 var speed_count := 0
 var magnet_count := 0
+var updater: AndroidUpdates
+var menu_update: Button
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -50,6 +53,13 @@ func _ready() -> void:
 	layer.add_child(ui)
 	fill(ui)
 	selected = Journal.unlocked
+	if OS.has_feature("android"):
+		updater = AndroidUpdates.new()
+		updater.changed.connect(refresh_updates)
+		updater.downloaded.connect(func():
+			if screen=="updates" and get_window().has_focus(): updater.install()
+		)
+		add_child(updater)
 	menu()
 
 func fill(c: Control) -> void:
@@ -219,6 +229,9 @@ func menu() -> void:
 	space(content,false,4)
 	action(content,"Play clearing  →",play_selected,true,52)
 	action(content,"Field journal",atlas)
+	if updater:
+		menu_update = action(content,"",updates)
+		refresh_updates()
 
 func art_icon(parent: Control, texture: Texture2D, side: int) -> TextureRect:
 	var icon := TextureRect.new()
@@ -246,6 +259,8 @@ func options() -> void:
 	audio.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	var vibration := action(list,"Haptics     "+("On" if Journal.haptics else "Off"),toggle_haptics)
 	vibration.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	if OS.has_feature("android"):
+		action(list,"Automatic updates",updates).alignment = HORIZONTAL_ALIGNMENT_LEFT
 	space(list,false,8)
 	label(list,"How to play",26,INK,"display")
 	var notes := label(list,"Drag anywhere to steer. Release to stop. Start with the smallest objects and work up to the big ones. Quick swallows build a score multiplier.",18,MUTED)
@@ -254,6 +269,35 @@ func options() -> void:
 		label(list,"Keyboard   WASD or arrows · P to pause",14,MUTED)
 	space(list)
 	action(list,"Credits",credits)
+
+func updates() -> void:
+	reset("updates")
+	paper(view,PAPER)
+	var list := column(margins(view,22,24,24),12)
+	back_header(list,"Automatic updates",options)
+	label(list,"HolyHolz "+str(ProjectSettings.get_setting("application/config/version")),19,INK,"display")
+	var status := label(list,updater.message,18)
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	match updater.state:
+		AndroidUpdates.State.OFFER: action(list,"Download update",updater.download,true)
+		AndroidUpdates.State.READY: action(list,"Install update",updater.install,true)
+		AndroidUpdates.State.CURRENT, AndroidUpdates.State.ERROR: action(list,"Check again",updater.check.bind(true))
+	line(list)
+	label(list,"Background updates",24,INK,"display")
+	var automatic := label(list,"To update while the game is closed, add HolyHolz in Obtainium. On Android 12 or newer, install one update through Obtainium and turn on background silent installs in its settings.",16,MUTED)
+	automatic.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	action(list,"Set up in Obtainium",func():
+		if OS.shell_open("obtainium://add/"+AndroidUpdates.REPO)!=OK:
+			OS.shell_open("https://obtainium.imranr.dev/")
+	)
+	action(list,"Get Obtainium",func(): OS.shell_open("https://obtainium.imranr.dev/"))
+
+func refresh_updates() -> void:
+	if screen=="updates":
+		updates()
+	elif screen=="menu" and is_instance_valid(menu_update):
+		menu_update.visible = updater.state in [AndroidUpdates.State.OFFER,AndroidUpdates.State.READY,AndroidUpdates.State.DOWNLOADING]
+		menu_update.text = "Update to "+updater.version
 
 func credits() -> void:
 	reset("credits")
@@ -563,7 +607,7 @@ func back() -> void:
 	match screen:
 		"game": pause_game()
 		"pause": resume()
-		"credits": options()
+		"credits","updates": options()
 		"menu": get_tree().quit()
 		_: menu()
 
@@ -573,3 +617,5 @@ func _notification(what: int) -> void:
 		else: back()
 	elif what==NOTIFICATION_APPLICATION_FOCUS_OUT and screen=="game":
 		pause_game()
+	elif what==NOTIFICATION_APPLICATION_FOCUS_IN and updater:
+		updater.check()

@@ -6,6 +6,10 @@ A portrait arcade game for Android. Drag an 11-centimetre hole through an orchar
 
 Install the signed APK from [GitHub Releases](https://github.com/bobdeus/HolyHolz/releases/latest) on an Android 7 or newer arm64 or x86-64 device. Allow your browser or file manager to install unknown apps if Android prompts. The package, `com.holyholz.arcade`, and release key support in-place upgrades and preserve the field journal.
 
+Starting with 0.3.5, HolyHolz checks for stable releases when you open the game. Tap the update on the main menu to download the APK. HolyHolz verifies the download and opens the Android installer. You can also check from **Options → Automatic updates**.
+
+For updates while the game is closed, use **Set up in Obtainium** on the same screen. Allow Obtainium to install apps. On Android 12 or newer, install one HolyHolz update through Obtainium and enable background silent installs in its settings. Earlier Android versions prompt you to install available updates. [Obtainium background updates](https://wiki.obtainium.imranr.dev/app_tracking/#background-updates)
+
 Drag anywhere in the clearing to steer. Drag farther to move faster. Lift to stop. On desktop, use the mouse, arrow keys or WASD. The pause button, Android Back and the P key pause the clock.
 
 The field journal holds 24 clearings. Fir Hollow and Cherry Jubilee are both open from the start. Clearing the displayed percentage earns one star and opens the next route. Halfway from the target to a full clear earns two stars. Swallow every prop for three. A star pays 4 coins each time you earn it and another 6 on the first award for that clearing. A perfect new clear pays 30 coins and a perfect replay pays 12. Consecutive swallows within 0.6 seconds multiply the score up to five times. The meter awards clearing progress by size, from 1 unit for a tiny pickup to 21 for a whole building. Score and combos are tracked separately. Both starting clearings give you two minutes to reach 64%.
@@ -32,8 +36,8 @@ For a local signed build, set `GODOT_ANDROID_KEYSTORE_RELEASE_PATH`, `GODOT_ANDR
 
 ## GitHub releases
 
-Pull requests produce a debug APK artifact. On `master`, Conventional Commits feed release-please. Merging its release PR creates the tag and builds, verifies and attaches the signed APK. The release workflow can also rebuild an existing release tag. Download the signed game from [GitHub Releases](https://github.com/bobdeus/HolyHolz/releases/latest) while signed in.
+Pull requests produce a debug APK artifact. On `master`, Conventional Commits feed release-please. Merging its release PR creates the tag and builds, verifies and attaches the signed APK. The release workflow can also rebuild an existing release tag. Anyone can download the signed game from [GitHub Releases](https://github.com/bobdeus/HolyHolz/releases/latest).
 
 Configure repository secrets `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_ALIAS` and `ANDROID_KEYSTORE_PASSWORD`. Back up the original PKCS#12 key and its password together in a password manager. On the original Windows workstation, the ignored `.signing/` directory holds the key and a password encrypted with Windows DPAPI for the current user. Use the same key for every release. Its public certificate SHA-256 is `a6fcbf113964ae8be6d15b079eb44de43a0fd8096e072bb28e7272bb822b471e`.
 
-Tags use `vMAJOR.MINOR.PATCH`. The Android version code is `major × 10000 + minor × 100 + patch`, with minor and patch limited to 99. To receive private-repository updates with Obtainium, add the repository URL and configure a fine-grained GitHub token with read-only Contents access to this repository in Obtainium.
+Tags use `vMAJOR.MINOR.PATCH`. The Android version code is `major × 10000 + minor × 100 + patch`, with minor and patch limited to 99.
