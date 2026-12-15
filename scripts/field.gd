@@ -5,11 +5,13 @@ signal collected(points: int, combo: int, gift: String, big: bool)
 signal finished
 signal steered
 const START_RADIUS := 0.055
+const GROWTH_PER_VOLUME := 1.85
 const BAND_IN := [0.18,0.85,2.25,4.7,8.9,15.8,27.0]
 const BAND_OUT := [1.5,3.6,6.8,11.5,18.5,27.0,35.0]
 const BASE_COUNTS := [40,33,28,23,18,13,5]
 var stage: int
 var radius := START_RADIUS
+var suction_scale := 1.0
 var extent: float
 var total := 0
 var eaten := 0
@@ -253,11 +255,14 @@ func on_far(body: Node3D) -> void:
 	if body is FieldProp:
 		near.erase(body)
 		if not body.falling and is_instance_valid(body):
+			body.model.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 			body.set_deferred("freeze",true)
 
 func resize_pit() -> void:
 	pit.scale = Vector3(radius,minf(radius,1.0),radius)
-	shape.radius = radius * (3.1 if magnet_left > 0 else 1.85)
+	# Keep the starter pull generous, then let the extra reach beyond the rim level off.
+	suction_scale = 1.0 / (1.0 + maxf(radius-0.23,0.0)/1.4)
+	shape.radius = radius + radius*suction_scale*(2.1 if magnet_left>0 else 0.85)
 	ground_mat.set_shader_parameter("radius",radius)
 	shadow_mat.set_shader_parameter("radius",radius)
 	lot_mat.set_shader_parameter("radius",radius)
@@ -327,13 +332,22 @@ func _physics_process(dt: float) -> void:
 		pull.y = 0
 		var dist := pull.length()
 		if prop.footprint < radius*0.95:
-			prop.freeze = false
-			if dist < radius-prop.footprint*0.10:
-				prop.drop()
+			if dist <= radius and prop.clears_rim(pull,radius):
+				prop.drop(pull)
 				shadows.set_instance_transform(prop.shadow_index,Transform3D(Basis.IDENTITY,Vector3(0,-30,0)))
 				falling.append(prop)
+			elif dist < shape.radius:
+				prop.freeze = false
+				var falloff_start := lerpf(radius,shape.radius,0.8*suction_scale)
+				var falloff := 1.0-smoothstep(falloff_start,shape.radius,dist)
+				var acceleration := lerpf(22.0,34.0,suction_scale) if magnet_left>0 else lerpf(12.0,18.0,suction_scale)
+				var rim_load := smoothstep(0.30,0.75,prop.footprint/radius)*smoothstep(0.10,1.38,prop.footprint)
+				var traction := 1.0-rim_load*(0.5 if magnet_left>0 else 0.85)
+				prop.lean_on_rim(pull,radius-dist,rim_load)
+				prop.apply_central_force(pull.normalized()*prop.mass*acceleration*falloff*traction)
 			else:
-				prop.apply_central_force(pull.normalized()*prop.mass*(34 if magnet_left>0 else 18))
+				prop.model.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+				prop.freeze = true
 		elif dist < radius+prop.footprint*0.15:
 			prop.freeze = false
 			prop.rock(Time.get_ticks_msec())
@@ -355,7 +369,7 @@ func consume(prop: FieldProp) -> void:
 	if prop.alive: creatures.erase(prop)
 	eaten += prop.clear_weight
 	elapsed_volume += prop.volume
-	radius = pow(pow(START_RADIUS,3)+elapsed_volume*2.05,1.0/3.0)
+	radius = pow(pow(START_RADIUS,3)+elapsed_volume*GROWTH_PER_VOLUME,1.0/3.0)
 	since_swallow = 0.0
 	guide_text = ""
 	while fitting_tier+1 < PropKit.RADII.size() and PropKit.RADII[fitting_tier+1] < radius*0.95:

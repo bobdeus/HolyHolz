@@ -1,6 +1,14 @@
 class_name FieldProp
 extends RigidBody3D
 
+const UPRIGHT_FALL_TIER := 4
+
+# The beveled base keeps the full width and depth while letting a near-fit corner tip through.
+const BASE_OUTLINE := [
+	Vector2(-0.875,-0.525),Vector2(-0.625,-0.775),Vector2(0.625,-0.775),Vector2(0.875,-0.525),
+	Vector2(0.875,0.525),Vector2(0.625,0.775),Vector2(-0.625,0.775),Vector2(-0.875,0.525),
+]
+
 var footprint: float
 var tier: int
 var points: int
@@ -36,11 +44,15 @@ func build(kit: PropKit, region: int, kind: int, size_tier: int) -> void:
 	model_scale = model.scale
 	height = model.region_rect.size.y*model.pixel_size
 	add_child(model)
-	var shape := BoxShape3D.new()
-	shape.size = Vector3(footprint*1.75,height*0.78,footprint*1.55)
+	var hull := PackedVector3Array()
+	for corner: Vector2 in BASE_OUTLINE:
+		var foot := Vector3(corner.x*footprint,0,corner.y*footprint)
+		hull.append(foot)
+		hull.append(foot+Vector3.UP*height*0.78)
+	var shape := ConvexPolygonShape3D.new()
+	shape.points = hull
 	var collider := CollisionShape3D.new()
 	collider.shape = shape
-	collider.position.y = shape.size.y / 2.0
 	add_child(collider)
 	collision_layer = 2
 	collision_mask = 3
@@ -67,25 +79,53 @@ func roam(time: float, dt: float, hole: Vector3) -> void:
 	if freeze:
 		position = position.move_toward(target,dt*step_size*2.0*motion.stride)
 
-func drop() -> void:
+func clears_rim(pull: Vector3, radius: float) -> bool:
+	# Tiny pickups tip as soon as their centers cross. Larger props need their base corners clear.
+	var support_fraction := smoothstep(0.12,0.45,footprint/radius)
+	if support_fraction==0.0: return true
+	var supported_base := footprint*support_fraction
+	var width_axis := Vector2(basis.x.x,basis.x.z)*supported_base
+	var depth_axis := Vector2(basis.z.x,basis.z.z)*supported_base
+	var offset := Vector2(pull.x,pull.z)
+	var radius_sq := radius*radius
+	for corner: Vector2 in BASE_OUTLINE:
+		var to_corner := width_axis*corner.x+depth_axis*corner.y-offset
+		if to_corner.length_squared()>radius_sq:
+			return false
+	return true
+
+func lean_on_rim(pull: Vector3, depth_over_rim: float, load_fraction: float) -> void:
+	if alive or tier>=UPRIGHT_FALL_TIER: return
+	var angle := 0.15*load_fraction*smoothstep(0.0,footprint,depth_over_rim)
+	if angle<0.001 or pull.is_zero_approx():
+		model.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		return
+	model.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	var axis := Vector3.UP.cross(pull.normalized())
+	model.global_basis = get_viewport().get_camera_3d().global_basis.rotated(axis,angle)
+
+func drop(pull: Vector3) -> void:
 	falling = true
 	freeze = false
 	sleeping = false
 	# Once the entire footprint fits, other bodies cannot jam the captured prop.
 	collision_layer = 0
 	collision_mask = 0
+	if model.billboard != BaseMaterial3D.BILLBOARD_DISABLED:
+		model.global_basis = get_viewport().get_camera_3d().global_basis
 	model.billboard = BaseMaterial3D.BILLBOARD_DISABLED
 	if motion:
 		motion.set_instance_shader_parameter("face_camera",false)
-	model.global_basis = get_viewport().get_camera_3d().global_basis
 	linear_velocity.y = -4.2
-	angular_velocity = Vector3(1.6,0.3,-1.0)
+	lock_rotation = tier>=UPRIGHT_FALL_TIER
+	angular_velocity = Vector3.ZERO if lock_rotation else Vector3.UP.cross(pull.normalized())*1.8
 
 func sink(center: Vector3) -> bool:
 	var depth := 0.30 + minf(height*0.50,3.4)
 	var progress := clampf(-position.y/depth,0,1)
 	model.scale = model_scale * lerpf(1.0,0.12,progress)
-	var pull := (center-position)*12
+	var pull := Vector3(center.x-position.x,0,center.z-position.z)*4.0
+	pull = pull.limit_length(0.4+footprint*1.8)
 	linear_velocity = Vector3(pull.x,minf(-1.9-footprint*0.65,linear_velocity.y),pull.z)
 	return progress>=1.0
 
