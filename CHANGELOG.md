@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/bobdeus/HolyHolz/compare/v0.3.5...v0.4.0) (2026-12-22)
+
+
+### Features
+
+* real hole physics with tipping, jamming and a rim collider ([97b06e4](https://github.com/bobdeus/HolyHolz/commit/97b06e4cedd50aed4513d0b0ebee96b2aeb0d1f7))
+
 ## [0.3.5](https://github.com/bobdeus/HolyHolz/compare/v0.3.4...v0.3.5) (2026-12-15)
 
 
