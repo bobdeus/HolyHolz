@@ -9,6 +9,12 @@ const GROWTH_PER_VOLUME := 1.85
 const BAND_IN := [0.18,0.85,2.25,4.7,8.9,15.8,27.0]
 const BAND_OUT := [1.5,3.6,6.8,11.5,18.5,27.0,35.0]
 const BASE_COUNTS := [40,33,28,23,18,13,5]
+# The hole is a real gap in a collar of ground that travels with it. The collar is only a thin lip:
+# it teleports every frame, and deep walls would slice into half-swallowed props and fling them out.
+const RIM_SEGMENTS := 48
+const RIM_REACH := 8.0
+const RIM_LIP := 0.12
+const SHAFT_DEPTH := 6.0
 var stage: int
 var radius := START_RADIUS
 var suction_scale := 1.0
@@ -42,7 +48,13 @@ var hole := Node3D.new()
 var sensor := Area3D.new()
 var shape := CylinderShape3D.new()
 var pit := Node3D.new()
+var rim := StaticBody3D.new()
+var rim_shapes: Array[ConvexPolygonShape3D] = []
+var pit_floor := BoxShape3D.new()
+var pit_floor_collider := CollisionShape3D.new()
+var rim_radius := -1.0
 var near: Array[FieldProp] = []
+var hole_velocity := Vector3.ZERO
 var falling: Array[FieldProp] = []
 var ground_mat := ShaderMaterial.new()
 var pit_mat := ShaderMaterial.new()
@@ -151,11 +163,17 @@ func build_hole() -> void:
 	floor_mesh.size = Vector2(3.5,3.5)
 	pit_mat.shader = preload("res://shaders/pit.gdshader")
 	solid(floor_mesh,pit,Vector3(0,-0.30,0),pit_mat).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var body := StaticBody3D.new()
-	body.collision_layer = 4
-	body.collision_mask = 0
-	pit.add_child(body)
-	collision(body,Vector3(2.4,0.2,2.4),Vector3(0,-5,0))
+	rim.collision_layer = 4
+	rim.collision_mask = 0
+	hole.add_child(rim)
+	for i in RIM_SEGMENTS:
+		var segment := ConvexPolygonShape3D.new()
+		var collider := CollisionShape3D.new()
+		collider.shape = segment
+		rim.add_child(collider)
+		rim_shapes.append(segment)
+	pit_floor_collider.shape = pit_floor
+	rim.add_child(pit_floor_collider)
 	shape.height = 8.0
 	sensor.collision_layer = 8
 	sensor.collision_mask = 2
@@ -247,6 +265,21 @@ func update_shadow(prop: FieldProp) -> void:
 	pos += Vector3(width*0.10,0,width*0.04)
 	shadows.set_instance_transform(prop.shadow_index,Transform3D(Basis.from_scale(Vector3(width,1,width*0.83)),pos))
 
+func shape_rim() -> void:
+	if is_equal_approx(rim_radius,radius): return
+	rim_radius = radius
+	var lip := radius*RIM_LIP
+	for i in RIM_SEGMENTS:
+		var corners := PackedVector3Array()
+		for angle: float in [TAU*i/RIM_SEGMENTS,TAU*(i+1)/RIM_SEGMENTS]:
+			for reach: float in [radius,radius*RIM_REACH]:
+				var top := Vector3(cos(angle)*reach,0,sin(angle)*reach)
+				corners.append(top)
+				corners.append(top+Vector3.DOWN*lip)
+		rim_shapes[i].points = corners
+	pit_floor.size = Vector3(2.0,0.5,2.0)*radius*RIM_REACH
+	pit_floor_collider.position.y = -radius*SHAFT_DEPTH
+
 func on_near(body: Node3D) -> void:
 	if body is FieldProp and not body.falling and not near.has(body):
 		near.append(body)
@@ -255,11 +288,11 @@ func on_far(body: Node3D) -> void:
 	if body is FieldProp:
 		near.erase(body)
 		if not body.falling and is_instance_valid(body):
-			body.model.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-			body.set_deferred("freeze",true)
+			body.settle.call_deferred()
 
 func resize_pit() -> void:
 	pit.scale = Vector3(radius,minf(radius,1.0),radius)
+	shape_rim()
 	# Keep the starter pull generous, then let the extra reach beyond the rim level off.
 	suction_scale = 1.0 / (1.0 + maxf(radius-0.23,0.0)/1.4)
 	shape.radius = radius + radius*suction_scale*(2.1 if magnet_left>0 else 0.85)
@@ -313,7 +346,9 @@ func _physics_process(dt: float) -> void:
 	var speed := (0.54 + sqrt(radius)*2.6 + radius*0.62) * (1.5 if speed_left>0 else 1.0)
 	var pos := hole.position + Vector3(dir.x,0,dir.y)*speed*dt
 	var limit := extent-radius
-	hole.position = Vector3(clampf(pos.x,-limit,limit),0,clampf(pos.z,-limit,limit))
+	var moved_to := Vector3(clampf(pos.x,-limit,limit),0,clampf(pos.z,-limit,limit))
+	hole_velocity = (moved_to-hole.position)/dt
+	hole.position = moved_to
 	ground_mat.set_shader_parameter("center",Vector2(hole.position.x,hole.position.z))
 	shadow_mat.set_shader_parameter("center",Vector2(hole.position.x,hole.position.z))
 	lot_mat.set_shader_parameter("center",Vector2(hole.position.x,hole.position.z))
@@ -325,37 +360,56 @@ func _physics_process(dt: float) -> void:
 	speed_left = maxf(0,speed_left-dt)
 	if had_magnet and magnet_left==0: resize_pit()
 	combo_left -= dt
+	var rim_outer := radius*RIM_REACH
 	for prop in near:
 		if prop.falling: continue
 		update_shadow(prop)
 		var pull := hole.position-prop.position
 		pull.y = 0
 		var dist := pull.length()
-		if prop.footprint < radius*0.95:
-			if dist <= radius and prop.clears_rim(pull,radius):
-				prop.drop(pull)
-				shadows.set_instance_transform(prop.shadow_index,Transform3D(Basis.IDENTITY,Vector3(0,-30,0)))
-				falling.append(prop)
-			elif dist < shape.radius:
-				prop.freeze = false
-				var falloff_start := lerpf(radius,shape.radius,0.8*suction_scale)
-				var falloff := 1.0-smoothstep(falloff_start,shape.radius,dist)
-				var acceleration := lerpf(22.0,34.0,suction_scale) if magnet_left>0 else lerpf(12.0,18.0,suction_scale)
-				var rim_load := smoothstep(0.30,0.75,prop.footprint/radius)*smoothstep(0.10,1.38,prop.footprint)
-				var traction := 1.0-rim_load*(0.5 if magnet_left>0 else 0.85)
-				prop.lean_on_rim(pull,radius-dist,rim_load)
-				prop.apply_central_force(pull.normalized()*prop.mass*acceleration*falloff*traction)
-			else:
-				prop.model.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-				prop.freeze = true
-		elif dist < radius+prop.footprint*0.15:
-			prop.freeze = false
-			prop.rock(Time.get_ticks_msec())
+		if dist-prop.span>=shape.radius:
+			prop.settle()
+			continue
+		if prop.freeze: prop.loosen()
+		# Stand on the collar around the hole while it covers the whole prop, otherwise on open ground.
+		var mask := FieldProp.RIM_MASK if dist+prop.span*1.5<rim_outer else FieldProp.GROUND_MASK
+		if prop.collision_mask!=mask: prop.collision_mask = mask
+		var low := prop.centroid()
+		var over_opening := Vector2(low.x-hole.position.x,low.z-hole.position.z).length()<radius
+		# A prop that fits is committed once its weight has tipped below the lip; the rim teleports
+		# every frame and would otherwise flick small props back out. Wider props must work their way in.
+		var committed := over_opening and low.y<0.0 and prop.girth<radius*0.95
+		if committed or low.y < -prop.girth*0.6:
+			prop.drop()
+			shadows.set_instance_transform(prop.shadow_index,Transform3D(Basis.IDENTITY,Vector3(0,-30,0)))
+			falling.append(prop)
+			continue
+		var falloff_start := lerpf(radius,shape.radius,0.8*suction_scale)
+		var falloff := 1.0-smoothstep(falloff_start,shape.radius,dist)
+		var acceleration := lerpf(22.0,34.0,suction_scale) if magnet_left>0 else lerpf(12.0,18.0,suction_scale)
+		# Props wider than the hole barely slide; they tip in and wedge on the rim under gravity.
+		var rim_load := smoothstep(0.30,0.75,prop.girth/radius)*smoothstep(0.10,1.38,prop.girth)
+		var traction := 1.0-rim_load*(0.5 if magnet_left>0 else 0.85)
+		var suck := pull.normalized()*acceleration*falloff*traction
+		# Over the opening, the draft carries a prop along with the hole instead of letting the lip catch it.
+		if over_opening:
+			var lag := hole_velocity-prop.linear_velocity
+			suck += Vector3(lag.x,0,lag.z)*14.0+Vector3.DOWN*acceleration
+			# A prop that fits end-on but lies across the opening gets tipped end-first, the way a draft
+			# from below would. Upright ones already drop straight through.
+			var up := prop.global_basis.y
+			if prop.girth<radius*0.95 and absf(up.y)<0.5:
+				var end_down := Vector3.DOWN if up.dot(pull)>=0.0 else Vector3.UP
+				prop.apply_torque(up.cross(end_down)*prop.mass*prop.height*prop.height*8.0)
+		prop.apply_central_force(suck*prop.mass)
+		prop.follow_tilt()
 	for i in range(falling.size()-1,-1,-1):
 		var prop := falling[i]
 		if prop.sink(hole.position):
 			falling.remove_at(i)
 			consume(prop)
+		else:
+			prop.follow_tilt()
 	seconds = maxf(0,seconds-dt)
 	update_camera(1.0-exp(-dt*7))
 	if seconds<=0 or eaten>=total:
