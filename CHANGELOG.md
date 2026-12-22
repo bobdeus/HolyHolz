@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/bobdeus/HolyHolz/compare/v0.4.0...v0.4.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* stop leaving jammed props half-buried in the floor ([f373bce](https://github.com/bobdeus/HolyHolz/commit/f373bced2aecd5782437c43881e554b5dae05825))
+
 ## [0.4.0](https://github.com/bobdeus/HolyHolz/compare/v0.3.5...v0.4.0) (2026-12-22)
 
 
