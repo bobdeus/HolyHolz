@@ -391,14 +391,18 @@ func _physics_process(dt: float) -> void:
 		var rim_load := smoothstep(0.30,0.75,prop.girth/radius)*smoothstep(0.10,1.38,prop.girth)
 		var traction := 1.0-rim_load*(0.5 if magnet_left>0 else 0.85)
 		var suck := pull.normalized()*acceleration*falloff*traction
-		# Over the opening, the draft carries a prop along with the hole instead of letting the lip catch it.
+		# Over the opening, the draft carries a prop that fits along with the hole instead of letting the lip
+		# catch it. One too wide stays wedged where it is, so the hole can drive off and leave it.
 		if over_opening:
-			var lag := hole_velocity-prop.linear_velocity
-			suck += Vector3(lag.x,0,lag.z)*14.0+Vector3.DOWN*acceleration
+			var fits := prop.girth<radius*0.95
+			if fits:
+				var lag := hole_velocity-prop.linear_velocity
+				suck += Vector3(lag.x,0,lag.z)*14.0
+			suck += Vector3.DOWN*acceleration
 			# A prop that fits end-on but lies across the opening gets tipped end-first, the way a draft
 			# from below would. Upright ones already drop straight through.
 			var up := prop.global_basis.y
-			if prop.girth<radius*0.95 and absf(up.y)<0.5:
+			if fits and absf(up.y)<0.5:
 				var end_down := Vector3.DOWN if up.dot(pull)>=0.0 else Vector3.UP
 				prop.apply_torque(up.cross(end_down)*prop.mass*prop.height*prop.height*8.0)
 		prop.apply_central_force(suck*prop.mass)

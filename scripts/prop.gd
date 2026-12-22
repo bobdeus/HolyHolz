@@ -29,6 +29,7 @@ var girth: float
 # Farthest any part can reach from the base centre, upright or toppled.
 var span: float
 var shrink := 1.0
+var hull := PackedVector3Array()
 var falling := false
 var counted := false
 var shadow_index := 0
@@ -51,7 +52,6 @@ func build(kit: PropKit, region: int, kind: int, size_tier: int) -> void:
 	add_child(model)
 	girth = minf(footprint,model.region_rect.size.x*model.pixel_size*0.5)
 	span = maxf(girth*1.03,height*0.78)
-	var hull := PackedVector3Array()
 	for corner: Vector2 in BASE_OUTLINE:
 		var foot := Vector3(corner.x*girth,0,corner.y*girth)
 		hull.append(foot)
@@ -96,15 +96,34 @@ func loosen() -> void:
 
 func settle() -> void:
 	if falling or freeze: return
-	# Animals get back on their feet; anything left half-buried by a departing hole pops back up.
-	if alive or position.y<0.0:
+	# Animals get back on their feet.
+	if alive:
 		rotation = Vector3(0,rotation.y,0)
 		position.y = 0.004
+	else:
+		lie_on_ground()
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
 	collision_mask = GROUND_MASK
 	freeze = true
 	follow_tilt()
+
+# A prop the hole leaves behind half-tipped would freeze poking through the floor. Nearly upright
+# ones stand back up; the rest fall the rest of the way onto their side, resting on the ground.
+func lie_on_ground() -> void:
+	var up := global_basis.y.normalized()
+	var flat := Vector3(up.x,0,up.z)
+	var turned := up.y<0.999
+	if up.y>0.75 or flat.length_squared()<0.0001:
+		global_basis = Basis(Vector3.UP,global_rotation.y).scaled(global_basis.get_scale())
+	elif turned:
+		var axis := up.cross(flat.normalized()).normalized()
+		global_basis = Basis(axis,up.angle_to(flat)) * global_basis
+	var lowest := INF
+	for point in hull:
+		lowest = minf(lowest,(global_transform*point).y)
+	if turned or lowest<0.0:
+		position.y -= lowest-0.004
 
 func centroid() -> Vector3:
 	return global_transform*Vector3(0,height*0.39,0)
