@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/bobdeus/HolyHolz/compare/v0.4.1...v0.5.0) (2026-12-23)
+
+
+### Features
+
+* four times the pieces, laid out in patterns, with slower growth ([36acdf1](https://github.com/bobdeus/HolyHolz/commit/36acdf1ecb0128875aeeee81e4193801a3bb26b9))
+
 ## [0.4.1](https://github.com/bobdeus/HolyHolz/compare/v0.4.0...v0.4.1) (2026-12-22)
 
 
