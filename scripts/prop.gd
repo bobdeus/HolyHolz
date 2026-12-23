@@ -116,7 +116,7 @@ func lie_on_ground() -> void:
 	var turned := up.y<0.999
 	if up.y>0.75 or flat.length_squared()<0.0001:
 		global_basis = Basis(Vector3.UP,global_rotation.y).scaled(global_basis.get_scale())
-	elif turned:
+	elif absf(up.y)>0.001:
 		var axis := up.cross(flat.normalized()).normalized()
 		global_basis = Basis(axis,up.angle_to(flat)) * global_basis
 	var lowest := INF

@@ -5,10 +5,23 @@ signal collected(points: int, combo: int, gift: String, big: bool)
 signal finished
 signal steered
 const START_RADIUS := 0.055
-const GROWTH_PER_VOLUME := 1.85
+# Share of each size's pieces (by volume) the hole must swallow before the next size fits.
+const UNLOCK_SHARES := [0.13,0.15,0.16,0.18,0.22,0.27]
 const BAND_IN := [0.18,0.85,2.25,4.7,8.9,15.8,27.0]
-const BAND_OUT := [1.5,3.6,6.8,11.5,18.5,27.0,35.0]
-const BASE_COUNTS := [40,33,28,23,18,13,5]
+const BAND_OUT := [2.6,5.4,9.5,15.0,20.5,27.0,35.0]
+const BASE_COUNTS := [260,165,105,60,30,16,5]
+# Pieces up to this size are laid out in groups; bigger ones stand alone.
+const GROUPED_TIERS := 4
+const GROUP_SIZES := [Vector2i(10,26),Vector2i(7,16),Vector2i(5,10),Vector2i(3,6)]
+enum Pattern {GRID, ROW, RING, ARC, CLUMP, WAVE}
+# Each layout leans on a few patterns so clearings read differently.
+const LAYOUT_PATTERNS := [
+	[Pattern.GRID,Pattern.GRID,Pattern.ROW,Pattern.CLUMP],
+	[Pattern.ROW,Pattern.ROW,Pattern.GRID,Pattern.WAVE],
+	[Pattern.RING,Pattern.ARC,Pattern.ARC,Pattern.CLUMP],
+	[Pattern.WAVE,Pattern.WAVE,Pattern.ROW,Pattern.ARC],
+	[Pattern.CLUMP,Pattern.CLUMP,Pattern.RING,Pattern.WAVE],
+]
 # The hole is a real gap in a collar of ground that travels with it. The collar is only a thin lip:
 # it teleports every frame, and deep walls would slice into half-swallowed props and fling them out.
 const RIM_SEGMENTS := 48
@@ -33,6 +46,8 @@ var magnet_charges := 0
 var roam_time := 0.0
 var creatures: Array[FieldProp] = []
 var elapsed_volume := 0.0
+# Growth paid per unit of swallowed volume, by size, worked out from how many pieces the clearing holds.
+var growth_rates: Array[float] = []
 var fitting_tier := 0
 var new_size_left := 0.0
 var since_swallow := 0.0
@@ -193,8 +208,9 @@ func plant() -> void:
 	shadows.mesh = quad
 	var counts: Array[int] = []
 	for tier in BASE_COUNTS.size():
-		counts.append(BASE_COUNTS[tier]+(n-8)*(1 if tier>=4 else 2))
+		counts.append(BASE_COUNTS[tier]+(n-8)*(1 if tier>=4 else BASE_COUNTS[tier]/12))
 	shadows.instance_count = counts.reduce(func(a: int,b: int): return a+b,0)
+	set_growth_rates(counts)
 	var shadow_field := MultiMeshInstance3D.new()
 	shadow_field.multimesh = shadows
 	shadow_mat.shader = preload("res://shaders/contact.gdshader")
@@ -203,43 +219,112 @@ func plant() -> void:
 	add_child(shadow_field)
 	# Reserve the town first, then fit successively smaller objects around it.
 	var occupied: Array[Vector3] = []
+	var planted := 0
 	for tier in range(counts.size()-1,-1,-1):
 		var choices: Array = PropKit.TIERS[region][tier]
 		if region==3 and tier<PropKit.ORCHARD_HARVESTS[pack.harvest].size():
 			choices = PropKit.ORCHARD_HARVESTS[pack.harvest][tier]
 		var first := rng.randi_range(0,choices.size()-1)
 		var phase := rng.randf_range(-PI,PI)
-		for i in counts[tier]:
-			var pos := find_patch(tier,i,counts[tier],phase,occupied)
-			var prop := FieldProp.new()
-			prop.build(kit,region,choices[(first+i)%choices.size()],tier)
-			prop.position = Vector3(pos.x,0.004,pos.y)
-			prop.rotation.y = rng.randf_range(-PI,PI)
-			prop.model.flip_h = cos(prop.rotation.y)<0.0
-			prop.home = prop.position
-			prop.gait = rng.randf()*TAU
-			prop.shadow_index = occupied.size()
-			add_child(prop)
-			if tier==6:
-				var apron := PlaneMesh.new()
-				apron.size = Vector2(2.8,2.9)*prop.footprint
-				var lot := solid(apron,self,Vector3(pos.x,0.007,pos.y),lot_mat)
-				lot.rotation.y = prop.rotation.y
-				lot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			if prop.alive: creatures.append(prop)
-			update_shadow(prop)
-			occupied.append(Vector3(pos.x,prop.footprint,pos.y))
-			total += prop.clear_weight
+		var groups: Array[int] = []
+		var left := counts[tier]
+		while left>0:
+			var size := 1
+			if tier<GROUPED_TIERS:
+				size = mini(left,rng.randi_range(GROUP_SIZES[tier].x,GROUP_SIZES[tier].y))
+			groups.append(size)
+			left -= size
+		for g in groups.size():
+			var footprint: float = PropKit.RADII[tier]
+			var offsets := arrange(groups[g],footprint*3.3,tier)
+			var reach := footprint
+			for offset in offsets: reach = maxf(reach,offset.length()+footprint)
+			var center := find_patch(tier,reach,g,groups.size(),phase,occupied)
+			occupied.append(Vector3(center.x,reach,center.y))
+			# One kind per group, so a group reads as a planted row or a pile rather than a jumble.
+			var kind: int = choices[(first+g)%choices.size()]
+			for offset in offsets:
+				var pos := (center+offset).clamp(Vector2.ONE*(-extent+footprint),Vector2.ONE*(extent-footprint))
+				var prop := FieldProp.new()
+				prop.build(kit,region,kind,tier)
+				prop.position = Vector3(pos.x,0.004,pos.y)
+				prop.rotation.y = rng.randf_range(-PI,PI)
+				prop.model.flip_h = cos(prop.rotation.y)<0.0
+				prop.home = prop.position
+				prop.gait = rng.randf()*TAU
+				prop.shadow_index = planted
+				planted += 1
+				add_child(prop)
+				if tier==6:
+					var apron := PlaneMesh.new()
+					apron.size = Vector2(2.8,2.9)*prop.footprint
+					var lot := solid(apron,self,Vector3(pos.x,0.007,pos.y),lot_mat)
+					lot.rotation.y = prop.rotation.y
+					lot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				if prop.alive: creatures.append(prop)
+				update_shadow(prop)
+				total += prop.clear_weight
 
-func find_patch(tier: int, index: int, count: int, phase: float, occupied: Array[Vector3]) -> Vector2:
-	var footprint: float = PropKit.RADII[tier]
+# Each size pays out so that swallowing its UNLOCK_SHARES of volume carries the hole to the next size,
+# however many pieces the clearing holds. The largest size keeps the rate of the one below it.
+func set_growth_rates(counts: Array[int]) -> void:
+	growth_rates.clear()
+	var radii: Array = PropKit.RADII
+	for tier in radii.size():
+		if tier+1>=radii.size():
+			growth_rates.append(growth_rates[tier-1])
+			break
+		var from: float = START_RADIUS if tier==0 else radii[tier]/0.95
+		var to: float = radii[tier+1]/0.95
+		var volume: float = counts[tier]*pow(radii[tier],3)*UNLOCK_SHARES[tier]
+		growth_rates.append((pow(to,3)-pow(from,3))/volume)
+
+func arrange(count: int, spacing: float, tier: int) -> Array[Vector2]:
+	var offsets: Array[Vector2] = []
+	var pattern: int = Pattern.CLUMP if count<3 else LAYOUT_PATTERNS[pack.layout][rng.randi_range(0,3)]
+	# The smallest pieces sometimes come as a plain scattered handful instead.
+	if tier==0 and rng.randf()<0.2: pattern = Pattern.CLUMP
+	match pattern:
+		Pattern.GRID:
+			var cols := ceili(sqrt(count*rng.randf_range(0.7,1.6)))
+			var rows := ceili(float(count)/cols)
+			for i in count:
+				offsets.append(Vector2(i%cols-(cols-1)*0.5,i/cols-(rows-1)*0.5)*spacing)
+		Pattern.ROW:
+			var lines := 1 if count<9 else 2
+			var per := ceili(float(count)/lines)
+			for i in count:
+				offsets.append(Vector2(i%per-(per-1)*0.5,(i/per-(lines-1)*0.5)*1.6)*spacing)
+		Pattern.RING:
+			var ring := maxf(spacing*count/TAU,spacing)
+			for i in count:
+				offsets.append(Vector2.from_angle(TAU*i/count)*ring)
+		Pattern.ARC:
+			var ring := spacing*count/(PI*0.85)
+			for i in count:
+				offsets.append(Vector2.from_angle(PI*0.85*(i/maxf(count-1,1.0)-0.5))*ring-Vector2(ring,0))
+		Pattern.WAVE:
+			for i in count:
+				offsets.append(Vector2((i-(count-1)*0.5)*0.85,sin(i*0.9)*1.1)*spacing)
+		_:
+			# Sunflower packing: an even, round pile.
+			for i in count:
+				offsets.append(Vector2.from_angle(i*2.39996)*spacing*0.62*sqrt(i+0.5))
+	var turn := rng.randf_range(-PI,PI)
+	for i in count:
+		offsets[i] = offsets[i].rotated(turn)+Vector2(rng.randf_range(-0.08,0.08),rng.randf_range(-0.08,0.08))*spacing
+	return offsets
+
+func find_patch(tier: int, footprint: float, index: int, count: int, phase: float, occupied: Array[Vector3]) -> Vector2:
 	var angle := phase+TAU*index/count
 	var best := Vector2.ZERO
 	var best_gap := -INF
 	for attempt in 32:
 		var a := angle+rng.randf_range(-0.5,0.5)*minf(1.0,(attempt+1.0)*TAU/count)
-		var r := rng.randf_range(BAND_IN[tier],BAND_OUT[tier])
-		if tier==0 and index%5==0: r = rng.randf_range(0.25,0.58)
+		# Whole groups sit inside their band, which also keeps the hole's starting spot clear.
+		var r := rng.randf_range(BAND_IN[tier]+footprint,maxf(BAND_OUT[tier],BAND_IN[tier]+footprint*2))
+		# Keep a few groups of the first pickups close to where the hole starts.
+		if tier==0 and index%4==0: r = BAND_IN[0]+footprint+rng.randf_range(0.0,0.4)
 		var dir := Vector2.from_angle(a)
 		match pack.layout:
 			0: r *= 0.90+0.10*cos(3*a)
@@ -426,8 +511,8 @@ func consume(prop: FieldProp) -> void:
 	near.erase(prop)
 	if prop.alive: creatures.erase(prop)
 	eaten += prop.clear_weight
-	elapsed_volume += prop.volume
-	radius = pow(pow(START_RADIUS,3)+elapsed_volume*GROWTH_PER_VOLUME,1.0/3.0)
+	elapsed_volume += prop.volume*growth_rates[prop.tier]
+	radius = pow(pow(START_RADIUS,3)+elapsed_volume,1.0/3.0)
 	since_swallow = 0.0
 	guide_text = ""
 	while fitting_tier+1 < PropKit.RADII.size() and PropKit.RADII[fitting_tier+1] < radius*0.95:
