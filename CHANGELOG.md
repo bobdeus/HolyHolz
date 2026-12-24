@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/bobdeus/HolyHolz/compare/v0.6.0...v0.7.0) (2026-12-24)
+
+
+### Features
+
+* rebuild the hole on real physics, true scale and an open shaft ([241e908](https://github.com/bobdeus/HolyHolz/commit/241e9082bcfda0bbebbd17cd32f76b24de59624c))
+
 ## [0.6.0](https://github.com/bobdeus/HolyHolz/compare/v0.5.0...v0.6.0) (2026-12-24)
 
 
