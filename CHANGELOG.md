@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/bobdeus/HolyHolz/compare/v0.5.0...v0.6.0) (2026-12-24)
+
+
+### Features
+
+* real-size objects, centre-of-gravity drops and a closer camera ([6207225](https://github.com/bobdeus/HolyHolz/commit/62072253584fa294830e9bcdb2b278fe7b88a5b1))
+
 ## [0.5.0](https://github.com/bobdeus/HolyHolz/compare/v0.4.1...v0.5.0) (2026-12-23)
 
 
