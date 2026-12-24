@@ -30,6 +30,8 @@ const RIM_LIP := 0.12
 const SHAFT_DEPTH := 6.0
 var stage: int
 var radius := START_RADIUS
+# Real sizes differ by clearing, so the hole starts just big enough for the typical smallest piece.
+var start_radius := START_RADIUS
 var suction_scale := 1.0
 var extent: float
 var total := 0
@@ -48,6 +50,8 @@ var creatures: Array[FieldProp] = []
 var elapsed_volume := 0.0
 # Growth paid per unit of swallowed volume, by size, worked out from how many pieces the clearing holds.
 var growth_rates: Array[float] = []
+# Typical footprint of each size in this clearing; the next size "fits" once its typical piece does.
+var size_marks: Array[float] = []
 var fitting_tier := 0
 var new_size_left := 0.0
 var since_swallow := 0.0
@@ -210,7 +214,6 @@ func plant() -> void:
 	for tier in BASE_COUNTS.size():
 		counts.append(BASE_COUNTS[tier]+(n-8)*(1 if tier>=4 else BASE_COUNTS[tier]/12))
 	shadows.instance_count = counts.reduce(func(a: int,b: int): return a+b,0)
-	set_growth_rates(counts)
 	var shadow_field := MultiMeshInstance3D.new()
 	shadow_field.multimesh = shadows
 	shadow_mat.shader = preload("res://shaders/contact.gdshader")
@@ -220,12 +223,15 @@ func plant() -> void:
 	# Reserve the town first, then fit successively smaller objects around it.
 	var occupied: Array[Vector3] = []
 	var planted := 0
+	var footprints: Array = []
+	footprints.resize(counts.size())
 	for tier in range(counts.size()-1,-1,-1):
 		var choices: Array = PropKit.TIERS[region][tier]
 		if region==3 and tier<PropKit.ORCHARD_HARVESTS[pack.harvest].size():
 			choices = PropKit.ORCHARD_HARVESTS[pack.harvest][tier]
 		var first := rng.randi_range(0,choices.size()-1)
 		var phase := rng.randf_range(-PI,PI)
+		footprints[tier] = []
 		var groups: Array[int] = []
 		var left := counts[tier]
 		while left>0:
@@ -235,14 +241,14 @@ func plant() -> void:
 			groups.append(size)
 			left -= size
 		for g in groups.size():
-			var footprint: float = PropKit.RADII[tier]
+			# One kind per group, so a group reads as a planted row or a pile rather than a jumble.
+			var kind: int = choices[(first+g)%choices.size()]
+			var footprint := PropKit.footprint_of(PropKit.NAMES[region][kind],tier)
 			var offsets := arrange(groups[g],footprint*3.3,tier)
 			var reach := footprint
 			for offset in offsets: reach = maxf(reach,offset.length()+footprint)
 			var center := find_patch(tier,reach,g,groups.size(),phase,occupied)
 			occupied.append(Vector3(center.x,reach,center.y))
-			# One kind per group, so a group reads as a planted row or a pile rather than a jumble.
-			var kind: int = choices[(first+g)%choices.size()]
 			for offset in offsets:
 				var pos := (center+offset).clamp(Vector2.ONE*(-extent+footprint),Vector2.ONE*(extent-footprint))
 				var prop := FieldProp.new()
@@ -264,20 +270,30 @@ func plant() -> void:
 				if prop.alive: creatures.append(prop)
 				update_shadow(prop)
 				total += prop.clear_weight
+				footprints[tier].append(prop.footprint)
+	set_growth_rates(footprints)
 
-# Each size pays out so that swallowing its UNLOCK_SHARES of volume carries the hole to the next size,
-# however many pieces the clearing holds. The largest size keeps the rate of the one below it.
-func set_growth_rates(counts: Array[int]) -> void:
+# Each size pays out so that swallowing its UNLOCK_SHARES of volume carries the hole to where the next
+# size's typical piece fits, however many pieces the clearing holds and however big they really are.
+# The largest size keeps the rate of the one below it.
+func set_growth_rates(footprints: Array) -> void:
 	growth_rates.clear()
-	var radii: Array = PropKit.RADII
-	for tier in radii.size():
-		if tier+1>=radii.size():
+	size_marks.clear()
+	for sizes: Array in footprints:
+		sizes.sort()
+		size_marks.append(sizes[sizes.size()/2] if sizes.size()>0 else 0.0)
+	start_radius = maxf(START_RADIUS,size_marks[0]/0.9)
+	radius = start_radius
+	resize_pit()
+	for tier in footprints.size():
+		if tier+1>=footprints.size():
 			growth_rates.append(growth_rates[tier-1])
 			break
-		var from: float = START_RADIUS if tier==0 else radii[tier]/0.95
-		var to: float = radii[tier+1]/0.95
-		var volume: float = counts[tier]*pow(radii[tier],3)*UNLOCK_SHARES[tier]
-		growth_rates.append((pow(to,3)-pow(from,3))/volume)
+		var from: float = start_radius if tier==0 else size_marks[tier]/0.95
+		var to: float = maxf(size_marks[tier+1]/0.95,from*1.15)
+		var volume := 0.0
+		for footprint: float in footprints[tier]: volume += pow(footprint,3)
+		growth_rates.append((pow(to,3)-pow(from,3))/maxf(volume*UNLOCK_SHARES[tier],0.000001))
 
 func arrange(count: int, spacing: float, tier: int) -> Array[Vector2]:
 	var offsets: Array[Vector2] = []
@@ -461,11 +477,11 @@ func _physics_process(dt: float) -> void:
 		if prop.collision_mask!=mask: prop.collision_mask = mask
 		var low := prop.centroid()
 		var over_opening := Vector2(low.x-hole.position.x,low.z-hole.position.z).length()<radius
-		# A prop that fits is committed once its weight has tipped below the lip; the rim teleports
-		# every frame and would otherwise flick small props back out. Wider props must work their way in.
-		var committed := over_opening and low.y<0.0 and prop.girth<radius*0.95
+		# A prop that fits goes in the moment its centre of gravity is over the opening, as it would in life.
+		# Wider props must tip and work their way in.
+		var committed := over_opening and prop.girth<radius*0.95
 		if committed or low.y < -prop.girth*0.6:
-			prop.drop()
+			prop.drop(hole.position)
 			shadows.set_instance_transform(prop.shadow_index,Transform3D(Basis.IDENTITY,Vector3(0,-30,0)))
 			falling.append(prop)
 			continue
@@ -512,10 +528,10 @@ func consume(prop: FieldProp) -> void:
 	if prop.alive: creatures.erase(prop)
 	eaten += prop.clear_weight
 	elapsed_volume += prop.volume*growth_rates[prop.tier]
-	radius = pow(pow(START_RADIUS,3)+elapsed_volume,1.0/3.0)
+	radius = pow(pow(start_radius,3)+elapsed_volume,1.0/3.0)
 	since_swallow = 0.0
 	guide_text = ""
-	while fitting_tier+1 < PropKit.RADII.size() and PropKit.RADII[fitting_tier+1] < radius*0.95:
+	while fitting_tier+1 < size_marks.size() and size_marks[fitting_tier+1] < radius*0.95:
 		fitting_tier += 1
 		new_size_left = 2.3
 	pulse = 1.0
@@ -533,7 +549,7 @@ func find_food() -> String:
 	var best := INF
 	for child in get_children():
 		var prop := child as FieldProp
-		if not prop or prop.falling or prop.tier>fitting_tier: continue
+		if not prop or prop.falling or prop.girth>=radius*0.95: continue
 		var dist := hole.position.distance_squared_to(prop.position)
 		if dist<best:
 			best = dist
@@ -546,6 +562,6 @@ func find_food() -> String:
 
 func update_camera(blend: float) -> void:
 	camera_center = camera_center.lerp(hole.position,blend)
-	camera.size = lerpf(camera.size,0.74+radius*6.2,blend)
+	camera.size = lerpf(camera.size,0.32+radius*5.2,blend)
 	camera.position = camera_center+Vector3(0,1.10,1.16)*maxf(4.0,camera.size)
 	camera.look_at(camera_center)

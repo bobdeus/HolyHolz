@@ -24,7 +24,35 @@ const ORCHARD_HARVESTS := [
 	[[0,18,24,19],[3,4,3,5,25,3],[6,8,20,7],[12,11,10,11,21]],
 ]
 const THEMES := ["timber","coast","space","orchard"]
+# Real half-width of each thing in metres, so a grape, a crate and a tractor keep their true proportions.
+const REAL_SIZES := {
+	"Acorn":0.012,"Ladybird":0.004,"Pine nut":0.007,"Pine cone":0.04,"Toadstool":0.05,"Field mouse":0.05,
+	"Tree frog":0.03,"Split billet":0.2,"Axe head":0.1,"Toolbox":0.25,"Red squirrel":0.12,"Sapling":0.3,
+	"Stump":0.35,"Water jug":0.12,"Chopping block":0.25,"Snowshoe hare":0.25,"Timber roll":1.0,"Sawhorse":0.5,
+	"Log stack":1.2,"Handcart":0.9,"Trail sign":0.4,"Young fir":1.2,"Tall spruce":2.5,"Lumber wagon":2.5,
+	"Watchtower":2.0,"Timber rack":2.0,"Ranger hut":3.0,"Sawmill":7.0,"Timber lodge":6.0,"Clock tower":3.5,
+	"Scallop":0.04,"Cowrie shell":0.02,"Sand crab":0.03,"Float":0.08,"Tin can":0.04,"Glass float":0.1,
+	"Hermit crab":0.04,"Mooring pin":0.1,"Lobster pot":0.35,"Lifebuoy":0.35,"Herring gull":0.25,"Barrel":0.3,
+	"Fish crate":0.35,"Channel marker":0.5,"Rowboat":1.6,"Pier lamp":0.3,"Capstan":0.5,"Sail dinghy":2.0,
+	"Fish stall":1.5,"Trawler":5.0,"Dock crane":3.0,"Beacon tower":2.0,"Lighthouse":3.0,"Harbour shed":6.0,
+	"Cannery":8.0,"Ferry terminal":9.0,
+	"Ore shard":0.015,"Meteor chip":0.012,"Glow mite":0.006,"Core sample":0.05,"Power cell":0.04,"Data reel":0.05,
+	"Lunar moth":0.04,"Antenna":0.12,"Supply case":0.25,"Survey probe":0.2,"Moon hare":0.25,"Fuel drum":0.3,
+	"Thruster":0.4,"Solar tile":0.5,"Rover":1.5,"Dish array":1.2,"Oxygen bank":1.0,"Landing skid":1.0,
+	"Relay mast":1.5,"Moon lander":2.5,"Freight pod":2.0,"Launch gantry":3.0,"Habitat":5.0,"Deep space relay":4.0,
+	"Observatory":5.0,"Freight hangar":8.0,
+	"Twin cherries":0.015,"Strawberry":0.015,"Bumblebee":0.008,"Gooseberry":0.01,"Grape bunch":0.06,"Apple":0.04,
+	"Pear":0.04,"Orange":0.04,"Apricot":0.025,"Banana bunch":0.12,"Watermelon":0.15,"Pineapple":0.07,"Pumpkin":0.2,
+	"Cottontail":0.15,"Picking basket":0.25,"Cider barrel":0.3,"Fruit crate":0.25,"Mallard":0.2,"Market cart":1.0,
+	"Apple tree":2.5,"Orchard tractor":2.0,"Farm stand":2.0,"Grain silo":3.5,"Glasshouse":6.0,"Cider mill":6.0,
+}
 const CLEAR_WEIGHTS := [1,2,3,5,8,13,21]
+
+# Game footprint for a thing. A gentle power curve keeps true proportions readable from a ladybird to a mill
+# (real sizes span a thousandfold); it lands each size's typical piece on that size's old radius.
+static func footprint_of(specimen: String, tier: int) -> float:
+	if not REAL_SIZES.has(specimen): return RADII[tier]
+	return 0.035*pow(REAL_SIZES[specimen]/0.012,0.82)
 
 var sheets := {}
 var skins := {}

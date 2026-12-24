@@ -1,6 +1,9 @@
 class_name FieldProp
 extends RigidBody3D
 
+# The paintings stand on their front edge, so the painted base sits behind the prop's real centre.
+# Pulling the art this share of a footprint toward the camera puts the painted base over the body.
+const ART_FORWARD := 0.8
 const GROUND_MASK := 3
 const RIM_MASK := 6
 
@@ -39,7 +42,7 @@ func build(kit: PropKit, region: int, kind: int, size_tier: int) -> void:
 	name = specimen.replace(" ","")
 	alive = CreatureMotion.SPECIES.has(specimen)
 	tier = size_tier
-	footprint = PropKit.RADII[tier]
+	footprint = PropKit.footprint_of(specimen,tier)
 	points = PropKit.POINTS[tier]
 	volume = pow(footprint,3)
 	clear_weight = PropKit.CLEAR_WEIGHTS[tier]
@@ -84,9 +87,16 @@ func roam(time: float, dt: float, hole: Vector3) -> void:
 		if absf(delta.x)>footprint*0.24:
 			model.flip_h = delta.x*motion.painted_facing<0
 	motion.pose(time,gait,model.flip_h)
-	model.position.y = model_origin.y+footprint*motion.lift
 	if freeze:
 		position = position.move_toward(target,dt*step_size*2.0*motion.stride)
+	place_art(footprint*motion.lift)
+
+func _ready() -> void:
+	place_art()
+
+func place_art(lift := 0.0) -> void:
+	var upright := maxf(global_basis.y.normalized().y,0.0)
+	model.global_position = global_transform*Vector3(0,model_origin.y+lift,0)+Vector3(0,0,footprint*ART_FORWARD*shrink*upright)
 
 func loosen() -> void:
 	freeze = false
@@ -138,6 +148,7 @@ func follow_tilt() -> void:
 			model.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 			if motion: motion.set_instance_shader_parameter("face_camera",true)
 		model.scale = model_scale*shrink
+		place_art()
 		return
 	model.billboard = BaseMaterial3D.BILLBOARD_DISABLED
 	if motion: motion.set_instance_shader_parameter("face_camera",false)
@@ -147,10 +158,15 @@ func follow_tilt() -> void:
 	var stretch := clampf(on_screen.length()/upright_length,0.55,1.15)
 	model.global_basis = view.rotated(view.z,-atan2(on_screen.x,on_screen.y))
 	model.scale = model_scale*shrink*Vector3(1,stretch,1)
+	place_art()
 
-func drop() -> void:
+func drop(hole_center: Vector3) -> void:
 	falling = true
 	freeze = false
+	# Its weight is over the opening, so it topples in head-first toward the middle rather than sinking upright.
+	var inward := Vector3(hole_center.x-position.x,0,hole_center.z-position.z)
+	if inward.length_squared()>0.000001:
+		angular_velocity += Vector3.UP.cross(inward.normalized())*clampf(4.0/sqrt(footprint+0.05),3.0,14.0)
 	# Deep enough that nothing can pull it back out; stop it snagging on what follows it in.
 	collision_layer = 0
 	collision_mask = 0
