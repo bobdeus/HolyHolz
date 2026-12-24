@@ -1,14 +1,14 @@
 shader_type spatial;
-render_mode unshaded,cull_disabled;
+// The inside of an open shaft, seen from above: the wall darkens with depth into black.
+render_mode unshaded,cull_front,shadows_disabled;
 uniform float pulse = 0.0;
+varying float depth;
+void vertex() {
+	depth = 0.5-VERTEX.y;
+}
 void fragment() {
-	vec2 p=(UV-0.5)*3.5;
-	float r=length(p);
-	float a=atan(p.y,p.x);
-	float coil=sin(a*2.0+r*16.0-TIME*1.7);
-	float glow=smoothstep(0.68,0.98,coil)*smoothstep(0.18,0.9,r);
-	vec3 deep=vec3(0.008,0.010,0.027);
-	vec3 wall=vec3(0.038,0.095,0.112);
-	vec3 swirl=vec3(0.042,0.134,0.142);
-	ALBEDO=mix(deep,wall,smoothstep(0.32,1.05,r))+swirl*glow*(0.35+0.5*pulse);
+	vec3 lip = vec3(0.060,0.120,0.120);
+	vec3 deep = vec3(0.004,0.006,0.012);
+	float fade = smoothstep(0.0,0.75,depth);
+	ALBEDO = mix(lip*(1.0+0.6*pulse),deep,fade);
 }

@@ -6,6 +6,8 @@ extends RigidBody3D
 const ART_FORWARD := 0.8
 const GROUND_MASK := 3
 const RIM_MASK := 6
+# Already dropping into the hole: only other props in the shaft and the shaft floor.
+const FALLING_MASK := 2
 
 # The beveled base keeps the full width and depth while letting a near-fit corner tip through.
 const BASE_OUTLINE := [
@@ -31,7 +33,6 @@ var height: float
 var girth: float
 # Farthest any part can reach from the base centre, upright or toppled.
 var span: float
-var shrink := 1.0
 var hull := PackedVector3Array()
 var falling := false
 var counted := false
@@ -79,7 +80,8 @@ func roam(time: float, dt: float, hole: Vector3) -> void:
 	var target := home + Vector3(sin(t),0,sin(t*1.61+gait))*step_size
 	var away := Vector2(position.x-hole.x,position.z-hole.z)
 	if away.length_squared() < step_size*step_size*4:
-		var dodge := away.normalized()*step_size
+		# A half-step sidestep: enough to look alive, not enough to outrun a hole moving at a walking pace.
+		var dodge := away.normalized()*step_size*0.5
 		target += Vector3(dodge.x,0,dodge.y)
 	var delta := target-position
 	if freeze and delta.length_squared()>0.000001:
@@ -95,14 +97,22 @@ func _ready() -> void:
 	place_art()
 
 func place_art(lift := 0.0) -> void:
-	var upright := maxf(global_basis.y.normalized().y,0.0)
-	model.global_position = global_transform*Vector3(0,model_origin.y+lift,0)+Vector3(0,0,footprint*ART_FORWARD*shrink*upright)
+	model.global_position = global_transform*Vector3(0,model_origin.y+lift,0)+lean()*Vector3(0,0,footprint*ART_FORWARD)
+
+# The body's tilt away from upright, without its spin about the vertical, so the painting tips with the
+# body in 3D but never turns edge-on to the fixed camera.
+func lean() -> Basis:
+	var up := global_basis.y.normalized()
+	if up.dot(Vector3.UP)>0.99999: return Basis.IDENTITY
+	if up.dot(Vector3.UP)<-0.99999: return Basis(Vector3.RIGHT,PI)
+	return Basis(Quaternion(Vector3.UP,up))
 
 func loosen() -> void:
 	freeze = false
-	# The hole crosses 2-20 of its own widths a second; at true gravity a prop would still be
-	# tipping when the far lip slides back under it.
-	gravity_scale = 3.0
+	# Gravity a little stronger than true, and stronger still for bigger things in proportion to their height,
+	# so a house topples at a pace you can watch instead of in slow motion (the same choice Donut County
+	# made). Godot's default gravity is 9.8 world units, so true gravity is WORLD_SCALE.
+	gravity_scale = maxf(PropKit.WORLD_SCALE*1.5,height*5.0)
 
 func settle() -> void:
 	if falling or freeze: return
@@ -147,35 +157,13 @@ func follow_tilt() -> void:
 		if model.billboard!=BaseMaterial3D.BILLBOARD_ENABLED:
 			model.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 			if motion: motion.set_instance_shader_parameter("face_camera",true)
-		model.scale = model_scale*shrink
+		model.scale = model_scale
 		place_art()
 		return
 	model.billboard = BaseMaterial3D.BILLBOARD_DISABLED
 	if motion: motion.set_instance_shader_parameter("face_camera",false)
-	var view := get_viewport().get_camera_3d().global_basis
-	var on_screen := Vector2(up.dot(view.x),up.dot(view.y))
-	var upright_length := Vector3.UP.dot(view.y)
-	var stretch := clampf(on_screen.length()/upright_length,0.55,1.15)
-	model.global_basis = view.rotated(view.z,-atan2(on_screen.x,on_screen.y))
-	model.scale = model_scale*shrink*Vector3(1,stretch,1)
+	# At rest the painting faces the camera; once the body tips, the painting tips with it in 3D.
+	model.global_basis = lean()*get_viewport().get_camera_3d().global_basis
+	model.scale = model_scale
 	place_art()
 
-func drop(hole_center: Vector3) -> void:
-	falling = true
-	freeze = false
-	# Its weight is over the opening, so it topples in head-first toward the middle rather than sinking upright.
-	var inward := Vector3(hole_center.x-position.x,0,hole_center.z-position.z)
-	if inward.length_squared()>0.000001:
-		angular_velocity += Vector3.UP.cross(inward.normalized())*clampf(4.0/sqrt(footprint+0.05),3.0,14.0)
-	# Deep enough that nothing can pull it back out; stop it snagging on what follows it in.
-	collision_layer = 0
-	collision_mask = 0
-
-func sink(center: Vector3) -> bool:
-	var depth := 0.30 + minf(height*0.50,3.4)
-	var progress := clampf(-position.y/depth,0,1)
-	shrink = lerpf(1.0,0.12,progress)
-	var pull := Vector3(center.x-position.x,0,center.z-position.z)*4.0
-	pull = pull.limit_length(0.4+footprint*1.8)
-	linear_velocity = Vector3(pull.x,minf(-1.9-footprint*0.65,linear_velocity.y),pull.z)
-	return progress>=1.0

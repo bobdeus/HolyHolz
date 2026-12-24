@@ -410,7 +410,7 @@ func boost_row(parent: Control, magnet: bool) -> void:
 	header.add_child(art)
 	var info := column(header,0)
 	label(info,"Magnet" if magnet else "Speed-up",24,INK,"display")
-	label(info,"Wider pull for 12s" if magnet else "50% faster for 12s",16,MUTED)
+	label(info,"Wider hole for 12s" if magnet else "50% faster for 12s",16,MUTED)
 	var controls := row(body)
 	label(controls,"%d coins each" % Journal.BOOST_COST,14,INK,"mono")
 	space(controls)
@@ -501,7 +501,7 @@ func refresh_hud() -> void:
 		clock_text.add_theme_color_override("font_color",Color("ffad85") if sec<=15 else PAPER)
 	var pct := floori(100.0*field.eaten/field.total)
 	progress_bar.value = pct
-	var diameter := 2*field.radius
+	var diameter := 2*field.radius/PropKit.WORLD_SCALE
 	var width := "%d cm" % roundi(diameter*100) if diameter<1 else "%.1f m" % diameter
 	progress_text.text = "%d%% / %d%% target    ·    Hole %s" % [pct,field.pack.target_percent,width]
 	score_text.text = "%s pts" % field.score

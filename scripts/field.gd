@@ -5,11 +5,13 @@ signal collected(points: int, combo: int, gift: String, big: bool)
 signal finished
 signal steered
 const START_RADIUS := 0.055
-# Share of each size's pieces (by volume) the hole must swallow before the next size fits.
-const UNLOCK_SHARES := [0.13,0.15,0.16,0.18,0.22,0.27]
-const BAND_IN := [0.18,0.85,2.25,4.7,8.9,15.8,27.0]
-const BAND_OUT := [2.6,5.4,9.5,15.0,20.5,27.0,35.0]
-const BASE_COUNTS := [260,165,105,60,30,16,5]
+# Share of each size's pieces the hole must swallow before the next size fits.
+const UNLOCK_SHARES := [0.22,0.24,0.26,0.28,0.30,0.32]
+# Each size lives in a ring whose radius is proportional to that size's typical piece, so the clearing
+# runs from crumbs at the centre to buildings at the edge, and every ring takes about as long to cross.
+const BAND_NEAR := 3.0
+const BAND_FAR := 10.0
+const BASE_COUNTS := [150,130,110,90,70,45,20]
 # Pieces up to this size are laid out in groups; bigger ones stand alone.
 const GROUPED_TIERS := 4
 const GROUP_SIZES := [Vector2i(10,26),Vector2i(7,16),Vector2i(5,10),Vector2i(3,6)]
@@ -22,17 +24,28 @@ const LAYOUT_PATTERNS := [
 	[Pattern.WAVE,Pattern.WAVE,Pattern.ROW,Pattern.ARC],
 	[Pattern.CLUMP,Pattern.CLUMP,Pattern.RING,Pattern.WAVE],
 ]
-# The hole is a real gap in a collar of ground that travels with it. The collar is only a thin lip:
-# it teleports every frame, and deep walls would slice into half-swallowed props and fling them out.
+# The hole is a real gap in a collar of ground that travels with it, and nothing else: no pull, no forces.
+# Things fall only when their weight is over the gap. The collar is a thin lip because it teleports every
+# frame, and deep walls would slice into half-swallowed props and fling them out. Real ground doesn't jump
+# along, so once something that fits has started dropping into the gap, it stops touching the collar: the
+# edge sliding along behind it can't scoop it back out, and it falls under its own weight.
 const RIM_SEGMENTS := 48
 const RIM_REACH := 8.0
 const RIM_LIP := 0.12
-const SHAFT_DEPTH := 6.0
+const SHAFT_DEPTH := 10.0
+# How far the pit is drawn below the ground; the far wall stops being visible at about twice the radius.
+const PIT_DEPTH := 3.0
+# The camera shows this many hole radii across, and the hole crosses this share of the view per second.
+const VIEW_RADII := 9.0
+const SPEED_VIEWS := 0.5
 var stage: int
 var radius := START_RADIUS
-# Real sizes differ by clearing, so the hole starts just big enough for the typical smallest piece.
+# Real sizes differ by clearing, so the hole starts just big enough for everything in the smallest ring.
 var start_radius := START_RADIUS
-var suction_scale := 1.0
+# Typical footprint of each size, measured from the kinds the clearing can use, before anything is planted.
+var tier_sizes: Array[float] = []
+var tier_kinds: Array = []
+var sun := DirectionalLight3D.new()
 var extent: float
 var total := 0
 var eaten := 0
@@ -74,7 +87,6 @@ var pit_floor_collider := CollisionShape3D.new()
 var rim_radius := -1.0
 var near: Array[FieldProp] = []
 var hole_velocity := Vector3.ZERO
-var falling: Array[FieldProp] = []
 var ground_mat := ShaderMaterial.new()
 var pit_mat := ShaderMaterial.new()
 var shadow_mat := ShaderMaterial.new()
@@ -92,7 +104,8 @@ func _ready() -> void:
 	region = pack.region
 	rng.seed = pack.layout_seed
 	seconds = pack.duration_sec
-	extent = 41.0+(pack.columns-8)*1.2
+	measure_tiers()
+	extent = tier_sizes[-1]*(BAND_FAR+1.0)*(1.0+(pack.columns-8)*0.03)
 	lot_mat.shader = preload("res://shaders/lot.gdshader")
 	lot_mat.set_shader_parameter("region",region)
 	lot_mat.set_shader_parameter("paving",Routes.color(region,0).lerp(Color("b39578"),0.47))
@@ -106,6 +119,33 @@ func _ready() -> void:
 	add_child(camera)
 	camera.current = true
 	update_camera(1.0)
+
+func tier_choices(tier: int) -> Array:
+	return tier_kinds[tier]
+
+func listed_kinds(tier: int) -> Array:
+	if region==3 and tier<PropKit.ORCHARD_HARVESTS[pack.harvest].size():
+		return PropKit.ORCHARD_HARVESTS[pack.harvest][tier]
+	return PropKit.TIERS[region][tier]
+
+# Every kind this clearing uses, sorted by real size and dealt into the size rings smallest first, so each
+# ring is genuinely bigger than the one inside it.
+func measure_tiers() -> void:
+	var pool: Array[int] = []
+	for tier in BASE_COUNTS.size():
+		for kind: int in listed_kinds(tier):
+			if not pool.has(kind): pool.append(kind)
+	var names: Array = PropKit.NAMES[region]
+	pool.sort_custom(func(a: int,b: int): return PropKit.REAL_SIZES.get(names[a],0.0)<PropKit.REAL_SIZES.get(names[b],0.0))
+	tier_kinds.clear()
+	tier_sizes.clear()
+	var tiers := BASE_COUNTS.size()
+	for tier in tiers:
+		var kinds := pool.slice(tier*pool.size()/tiers,(tier+1)*pool.size()/tiers)
+		tier_kinds.append(kinds)
+		var sizes: Array[float] = []
+		for kind: int in kinds: sizes.append(PropKit.footprint_of(names[kind],tier))
+		tier_sizes.append(sizes[sizes.size()/2])
 
 func solid(mesh: Mesh, parent: Node3D, at: Vector3, material: Material) -> MeshInstance3D:
 	var obj := MeshInstance3D.new()
@@ -135,7 +175,6 @@ func build_land() -> void:
 	var world := WorldEnvironment.new()
 	world.environment = env
 	add_child(world)
-	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-57,-32,0)
 	sun.light_energy = 0.69
 	sun.shadow_enabled = true
@@ -143,12 +182,13 @@ func build_land() -> void:
 	sun.directional_shadow_max_distance = 55
 	add_child(sun)
 	var land := PlaneMesh.new()
-	land.size = Vector2.ONE * (extent*2+90)
+	land.size = Vector2.ONE * extent*3.2
 	ground_mat.shader = preload("res://shaders/ground.gdshader")
 	ground_mat.set_shader_parameter("soil",Routes.color(region,0))
 	ground_mat.set_shader_parameter("ink",Routes.color(region,1))
 	ground_mat.set_shader_parameter("gold",Routes.color(region,2))
 	ground_mat.set_shader_parameter("extent",extent)
+	ground_mat.set_shader_parameter("world_scale",extent/41.0)
 	ground_mat.set_shader_parameter("region",region)
 	var terrain := load("res://assets/art/ground/%s.webp" % PropKit.THEMES[region]) as Texture2D
 	ground_mat.set_shader_parameter("terrain",terrain)
@@ -161,16 +201,17 @@ func build_land() -> void:
 	add_child(floor_body)
 	collision(floor_body,Vector3(land.size.x,0.50,land.size.y),Vector3(0,-0.25,0))
 	# Outside the chalk boundary the landscape is scenery.
+	var scenery := extent/41.0
 	for i in 52:
-		var axis := rng.randf_range(-extent-6,extent+6)
-		var outer := extent + rng.randf_range(2.8,7.0)
+		var axis := rng.randf_range(-extent-6*scenery,extent+6*scenery)
+		var outer := extent + rng.randf_range(2.8,7.0)*scenery
 		var p := Vector3(axis,0,outer)
 		match i%4:
 			1: p = Vector3(-outer,0,axis)
 			2: p = Vector3(axis,0,-outer)
 			3: p = Vector3(outer,0,axis)
 		var kinds := [[11,15,5],[9,19,6],[0,3,14],[14,15,14]]
-		var deco := kit.illustration(region,kinds[region][i%3],rng.randf_range(1.3,2.4))
+		var deco := kit.illustration(region,kinds[region][i%3],rng.randf_range(1.3,2.4)*scenery)
 		deco.flip_h = rng.randf()>0.5
 		deco.position += p
 		add_child(deco)
@@ -178,10 +219,16 @@ func build_land() -> void:
 func build_hole() -> void:
 	add_child(hole)
 	hole.add_child(pit)
-	var floor_mesh := PlaneMesh.new()
-	floor_mesh.size = Vector2(3.5,3.5)
+	# An open shaft: the ground shader cuts the opening, and things are seen dropping down inside.
+	var shaft := CylinderMesh.new()
+	shaft.top_radius = 1.0
+	shaft.bottom_radius = 1.0
+	shaft.height = 1.0
+	shaft.cap_top = false
+	shaft.radial_segments = 48
+	shaft.rings = 1
 	pit_mat.shader = preload("res://shaders/pit.gdshader")
-	solid(floor_mesh,pit,Vector3(0,-0.30,0),pit_mat).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	solid(shaft,pit,Vector3(0,-0.5,0),pit_mat).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	rim.collision_layer = 4
 	rim.collision_mask = 0
 	hole.add_child(rim)
@@ -193,7 +240,6 @@ func build_hole() -> void:
 		rim_shapes.append(segment)
 	pit_floor_collider.shape = pit_floor
 	rim.add_child(pit_floor_collider)
-	shape.height = 8.0
 	sensor.collision_layer = 8
 	sensor.collision_mask = 2
 	var area_shape := CollisionShape3D.new()
@@ -226,9 +272,7 @@ func plant() -> void:
 	var footprints: Array = []
 	footprints.resize(counts.size())
 	for tier in range(counts.size()-1,-1,-1):
-		var choices: Array = PropKit.TIERS[region][tier]
-		if region==3 and tier<PropKit.ORCHARD_HARVESTS[pack.harvest].size():
-			choices = PropKit.ORCHARD_HARVESTS[pack.harvest][tier]
+		var choices := tier_choices(tier)
 		var first := rng.randi_range(0,choices.size()-1)
 		var phase := rng.randf_range(-PI,PI)
 		footprints[tier] = []
@@ -273,7 +317,8 @@ func plant() -> void:
 				footprints[tier].append(prop.footprint)
 	set_growth_rates(footprints)
 
-# Each size pays out so that swallowing its UNLOCK_SHARES of volume carries the hole to where the next
+# Every piece in a ring is worth the same growth, so swallowing UNLOCK_SHARES of a ring's pieces carries
+# the hole to where the next
 # size's typical piece fits, however many pieces the clearing holds and however big they really are.
 # The largest size keeps the rate of the one below it.
 func set_growth_rates(footprints: Array) -> void:
@@ -282,7 +327,7 @@ func set_growth_rates(footprints: Array) -> void:
 	for sizes: Array in footprints:
 		sizes.sort()
 		size_marks.append(sizes[sizes.size()/2] if sizes.size()>0 else 0.0)
-	start_radius = maxf(START_RADIUS,size_marks[0]/0.9)
+	start_radius = maxf(START_RADIUS,footprints[0][-1]/0.9)
 	radius = start_radius
 	resize_pit()
 	for tier in footprints.size():
@@ -291,9 +336,7 @@ func set_growth_rates(footprints: Array) -> void:
 			break
 		var from: float = start_radius if tier==0 else size_marks[tier]/0.95
 		var to: float = maxf(size_marks[tier+1]/0.95,from*1.15)
-		var volume := 0.0
-		for footprint: float in footprints[tier]: volume += pow(footprint,3)
-		growth_rates.append((pow(to,3)-pow(from,3))/maxf(volume*UNLOCK_SHARES[tier],0.000001))
+		growth_rates.append((to*to-from*from)/maxf(footprints[tier].size()*UNLOCK_SHARES[tier],1.0))
 
 func arrange(count: int, spacing: float, tier: int) -> Array[Vector2]:
 	var offsets: Array[Vector2] = []
@@ -338,9 +381,10 @@ func find_patch(tier: int, footprint: float, index: int, count: int, phase: floa
 	for attempt in 32:
 		var a := angle+rng.randf_range(-0.5,0.5)*minf(1.0,(attempt+1.0)*TAU/count)
 		# Whole groups sit inside their band, which also keeps the hole's starting spot clear.
-		var r := rng.randf_range(BAND_IN[tier]+footprint,maxf(BAND_OUT[tier],BAND_IN[tier]+footprint*2))
+		var near_edge := tier_sizes[tier]*BAND_NEAR+footprint
+		var r := rng.randf_range(near_edge,maxf(tier_sizes[tier]*BAND_FAR,near_edge+footprint))
 		# Keep a few groups of the first pickups close to where the hole starts.
-		if tier==0 and index%4==0: r = BAND_IN[0]+footprint+rng.randf_range(0.0,0.4)
+		if tier==0 and index%4==0: r = near_edge+rng.randf_range(0.0,tier_sizes[0]*3.0)
 		var dir := Vector2.from_angle(a)
 		match pack.layout:
 			0: r *= 0.90+0.10*cos(3*a)
@@ -367,39 +411,45 @@ func update_shadow(prop: FieldProp) -> void:
 	shadows.set_instance_transform(prop.shadow_index,Transform3D(Basis.from_scale(Vector3(width,1,width*0.83)),pos))
 
 func shape_rim() -> void:
-	if is_equal_approx(rim_radius,radius): return
-	rim_radius = radius
-	var lip := radius*RIM_LIP
+	if is_equal_approx(rim_radius,opening()): return
+	rim_radius = opening()
+	var gap := opening()
+	var lip := gap*RIM_LIP
 	for i in RIM_SEGMENTS:
 		var corners := PackedVector3Array()
 		for angle: float in [TAU*i/RIM_SEGMENTS,TAU*(i+1)/RIM_SEGMENTS]:
-			for reach: float in [radius,radius*RIM_REACH]:
+			for reach: float in [gap,gap*RIM_REACH]:
 				var top := Vector3(cos(angle)*reach,0,sin(angle)*reach)
 				corners.append(top)
 				corners.append(top+Vector3.DOWN*lip)
 		rim_shapes[i].points = corners
-	pit_floor.size = Vector3(2.0,0.5,2.0)*radius*RIM_REACH
-	pit_floor_collider.position.y = -radius*SHAFT_DEPTH
+	pit_floor.size = Vector3(2.0,0.5,2.0)*gap*RIM_REACH
+	pit_floor_collider.position.y = -gap*SHAFT_DEPTH
 
 func on_near(body: Node3D) -> void:
 	if body is FieldProp and not body.falling and not near.has(body):
 		near.append(body)
 
 func on_far(body: Node3D) -> void:
-	if body is FieldProp:
+	if body is FieldProp and is_instance_valid(body) and not body.falling:
 		near.erase(body)
-		if not body.falling and is_instance_valid(body):
-			body.settle.call_deferred()
+		if body.centroid().y<0.0: consume(body)
+		else: body.settle.call_deferred()
+
+# The gap things can fall through. The Magnet boost widens it for a while.
+func opening() -> float:
+	return radius*(1.25 if magnet_left>0 else 1.0)
 
 func resize_pit() -> void:
-	pit.scale = Vector3(radius,minf(radius,1.0),radius)
+	var gap := opening()
+	pit.scale = Vector3(gap,gap*PIT_DEPTH,gap)
 	shape_rim()
-	# Keep the starter pull generous, then let the extra reach beyond the rim level off.
-	suction_scale = 1.0 / (1.0 + maxf(radius-0.23,0.0)/1.4)
-	shape.radius = radius + radius*suction_scale*(2.1 if magnet_left>0 else 0.85)
-	ground_mat.set_shader_parameter("radius",radius)
-	shadow_mat.set_shader_parameter("radius",radius)
-	lot_mat.set_shader_parameter("radius",radius)
+	# Only things that could touch the gap need to be awake; the sensor applies no force.
+	shape.radius = gap*1.5
+	shape.height = gap*SHAFT_DEPTH*2.0
+	ground_mat.set_shader_parameter("radius",gap)
+	shadow_mat.set_shader_parameter("radius",gap)
+	lot_mat.set_shader_parameter("radius",gap)
 
 func stop_input() -> void:
 	pointer = -1
@@ -444,7 +494,7 @@ func _physics_process(dt: float) -> void:
 	if since_swallow>=1.6 and guide_left<=0:
 		guide_left = 0.35
 		guide_text = find_food()
-	var speed := (0.54 + sqrt(radius)*2.6 + radius*0.62) * (1.5 if speed_left>0 else 1.0)
+	var speed := radius*VIEW_RADII*SPEED_VIEWS*(1.5 if speed_left>0 else 1.0)
 	var pos := hole.position + Vector3(dir.x,0,dir.y)*speed*dt
 	var limit := extent-radius
 	var moved_to := Vector3(clampf(pos.x,-limit,limit),0,clampf(pos.z,-limit,limit))
@@ -461,60 +511,31 @@ func _physics_process(dt: float) -> void:
 	speed_left = maxf(0,speed_left-dt)
 	if had_magnet and magnet_left==0: resize_pit()
 	combo_left -= dt
-	var rim_outer := radius*RIM_REACH
-	for prop in near:
-		if prop.falling: continue
+	var gap := opening()
+	var rim_outer := gap*RIM_REACH
+	for prop in near.duplicate():
+		if prop.falling or not is_instance_valid(prop): continue
 		update_shadow(prop)
-		var pull := hole.position-prop.position
-		pull.y = 0
-		var dist := pull.length()
-		if dist-prop.span>=shape.radius:
+		var dist := Vector2(prop.position.x-hole.position.x,prop.position.z-hole.position.z).length()
+		if dist-prop.span>=shape.radius and prop.position.y>-0.01:
 			prop.settle()
 			continue
-		if prop.freeze: prop.loosen()
+		# Things far too big to go in stay put as solid scenery; anything that might tip, wedge or fall wakes up.
+		if prop.freeze:
+			if prop.girth>gap*1.6: continue
+			prop.loosen()
 		# Stand on the collar around the hole while it covers the whole prop, otherwise on open ground.
 		var mask := FieldProp.RIM_MASK if dist+prop.span*1.5<rim_outer else FieldProp.GROUND_MASK
+		var weight: Vector3 = prop.centroid()
+		var over_gap := Vector2(weight.x-hole.position.x,weight.z-hole.position.z).length()<gap
+		if prop.collision_mask==FieldProp.FALLING_MASK or (over_gap and prop.girth<gap and weight.y<prop.height*0.37):
+			mask = FieldProp.FALLING_MASK
 		if prop.collision_mask!=mask: prop.collision_mask = mask
-		var low := prop.centroid()
-		var over_opening := Vector2(low.x-hole.position.x,low.z-hole.position.z).length()<radius
-		# A prop that fits goes in the moment its centre of gravity is over the opening, as it would in life.
-		# Wider props must tip and work their way in.
-		var committed := over_opening and prop.girth<radius*0.95
-		if committed or low.y < -prop.girth*0.6:
-			prop.drop(hole.position)
-			shadows.set_instance_transform(prop.shadow_index,Transform3D(Basis.IDENTITY,Vector3(0,-30,0)))
-			falling.append(prop)
-			continue
-		var falloff_start := lerpf(radius,shape.radius,0.8*suction_scale)
-		var falloff := 1.0-smoothstep(falloff_start,shape.radius,dist)
-		var acceleration := lerpf(22.0,34.0,suction_scale) if magnet_left>0 else lerpf(12.0,18.0,suction_scale)
-		# Props wider than the hole barely slide; they tip in and wedge on the rim under gravity.
-		var rim_load := smoothstep(0.30,0.75,prop.girth/radius)*smoothstep(0.10,1.38,prop.girth)
-		var traction := 1.0-rim_load*(0.5 if magnet_left>0 else 0.85)
-		var suck := pull.normalized()*acceleration*falloff*traction
-		# Over the opening, the draft carries a prop that fits along with the hole instead of letting the lip
-		# catch it. One too wide stays wedged where it is, so the hole can drive off and leave it.
-		if over_opening:
-			var fits := prop.girth<radius*0.95
-			if fits:
-				var lag := hole_velocity-prop.linear_velocity
-				suck += Vector3(lag.x,0,lag.z)*14.0
-			suck += Vector3.DOWN*acceleration
-			# A prop that fits end-on but lies across the opening gets tipped end-first, the way a draft
-			# from below would. Upright ones already drop straight through.
-			var up := prop.global_basis.y
-			if fits and absf(up.y)<0.5:
-				var end_down := Vector3.DOWN if up.dot(pull)>=0.0 else Vector3.UP
-				prop.apply_torque(up.cross(end_down)*prop.mass*prop.height*prop.height*8.0)
-		prop.apply_central_force(suck*prop.mass)
-		prop.follow_tilt()
-	for i in range(falling.size()-1,-1,-1):
-		var prop := falling[i]
-		if prop.sink(hole.position):
-			falling.remove_at(i)
+		# Swallowed once its weight has dropped well into the shaft, however it got there.
+		if prop.centroid().y < -maxf(gap*0.9,prop.height*0.5):
 			consume(prop)
-		else:
-			prop.follow_tilt()
+			continue
+		prop.follow_tilt()
 	seconds = maxf(0,seconds-dt)
 	update_camera(1.0-exp(-dt*7))
 	if seconds<=0 or eaten>=total:
@@ -524,14 +545,16 @@ func _physics_process(dt: float) -> void:
 func consume(prop: FieldProp) -> void:
 	if prop.counted: return
 	prop.counted = true
+	prop.falling = true
+	shadows.set_instance_transform(prop.shadow_index,Transform3D(Basis.IDENTITY,Vector3(0,-30*extent,0)))
 	near.erase(prop)
 	if prop.alive: creatures.erase(prop)
 	eaten += prop.clear_weight
-	elapsed_volume += prop.volume*growth_rates[prop.tier]
-	radius = pow(pow(start_radius,3)+elapsed_volume,1.0/3.0)
+	elapsed_volume += growth_rates[prop.tier]
+	radius = sqrt(start_radius*start_radius+elapsed_volume)
 	since_swallow = 0.0
 	guide_text = ""
-	while fitting_tier+1 < size_marks.size() and size_marks[fitting_tier+1] < radius*0.95:
+	while fitting_tier+1 < size_marks.size() and size_marks[fitting_tier+1] < opening()*0.95:
 		fitting_tier += 1
 		new_size_left = 2.3
 	pulse = 1.0
@@ -549,7 +572,7 @@ func find_food() -> String:
 	var best := INF
 	for child in get_children():
 		var prop := child as FieldProp
-		if not prop or prop.falling or prop.girth>=radius*0.95: continue
+		if not prop or prop.falling or prop.girth>=opening()*0.95: continue
 		var dist := hole.position.distance_squared_to(prop.position)
 		if dist<best:
 			best = dist
@@ -562,6 +585,7 @@ func find_food() -> String:
 
 func update_camera(blend: float) -> void:
 	camera_center = camera_center.lerp(hole.position,blend)
-	camera.size = lerpf(camera.size,0.32+radius*5.2,blend)
+	camera.size = lerpf(camera.size,radius*VIEW_RADII,blend)
+	sun.directional_shadow_max_distance = camera.size*2.5
 	camera.position = camera_center+Vector3(0,1.10,1.16)*maxf(4.0,camera.size)
 	camera.look_at(camera_center)

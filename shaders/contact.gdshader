@@ -8,7 +8,7 @@ void vertex() {
 }
 void fragment() {
 	float r = length(UV * 2.0 - 1.0);
-	if (r > 1.0 || distance(at, center) < radius + 0.025) { discard; }
+	if (r > 1.0 || distance(at, center) < radius*1.03) { discard; }
 	ALBEDO = vec3(0.025, 0.037, 0.021);
 	ALPHA = (1.0 - smoothstep(0.66, 1.0, r)) * 0.20;
 }

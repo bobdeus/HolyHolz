@@ -9,7 +9,7 @@ uniform sampler2D terrain : source_color, filter_linear_mipmap, repeat_enable;
 varying vec2 world;
 void vertex() { world = (MODEL_MATRIX*vec4(VERTEX,1.0)).xz; }
 void fragment(){
-	if(distance(world,center)<radius+0.02) { discard; }
+	if(distance(world,center)<radius*1.02) { discard; }
 	vec2 p = UV*2.0-1.0;
 	vec3 brush = texture(terrain, UV*0.82+0.09).rgb;
 	float grain = dot(brush,vec3(0.30,0.59,0.11));

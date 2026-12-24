@@ -48,11 +48,13 @@ const REAL_SIZES := {
 }
 const CLEAR_WEIGHTS := [1,2,3,5,8,13,21]
 
-# Game footprint for a thing. A gentle power curve keeps true proportions readable from a ladybird to a mill
-# (real sizes span a thousandfold); it lands each size's typical piece on that size's old radius.
+# World units per real metre. Everything keeps its true size; the scale only keeps the smallest pieces
+# large enough for the physics engine's contact tolerances.
+const WORLD_SCALE := 8.0
+
 static func footprint_of(specimen: String, tier: int) -> float:
-	if not REAL_SIZES.has(specimen): return RADII[tier]
-	return 0.035*pow(REAL_SIZES[specimen]/0.012,0.82)
+	if not REAL_SIZES.has(specimen): return RADII[tier]*WORLD_SCALE*0.3
+	return REAL_SIZES[specimen]*WORLD_SCALE
 
 var sheets := {}
 var skins := {}
