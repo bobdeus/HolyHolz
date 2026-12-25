@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/bobdeus/HolyHolz/compare/v0.8.0...v0.8.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* stop the hole running away once it outgrows the small pieces ([e3d20f4](https://github.com/bobdeus/HolyHolz/commit/e3d20f4456f37e0f0b0f23d920e7b57df719f19f))
+
 ## [0.8.0](https://github.com/bobdeus/HolyHolz/compare/v0.7.0...v0.8.0) (2026-12-25)
 
 
