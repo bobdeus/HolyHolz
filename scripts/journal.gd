@@ -8,8 +8,6 @@ var file := ConfigFile.new()
 var unlocked := 0
 var sound := true
 var haptics := true
-# Draw the world with solid 3D models instead of the paintings. Gameplay is identical either way.
-var three_d := false
 var coins := 0
 
 func _ready() -> void:
@@ -24,7 +22,6 @@ func _ready() -> void:
 			break
 	sound = file.get_value("settings", "sound", true)
 	haptics = file.get_value("settings", "haptics", true)
-	three_d = file.get_value("settings", "three_d", false)
 	coins = maxi(0, file.get_value("progress", "coins", 0))
 
 func stars(stage: int) -> int:
@@ -62,7 +59,6 @@ func persist() -> bool:
 	file.set_value("progress", "coins", coins)
 	file.set_value("settings", "sound", sound)
 	file.set_value("settings", "haptics", haptics)
-	file.set_value("settings", "three_d", three_d)
 	if file.save(PATH + ".new") != OK:
 		push_warning("Could not write field journal.")
 		return false

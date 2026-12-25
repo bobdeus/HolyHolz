@@ -1,19 +1,10 @@
 class_name FieldProp
 extends RigidBody3D
 
-# The paintings stand on their front edge, so the painted base sits behind the prop's real centre.
-# Pulling the art this share of a footprint toward the camera puts the painted base over the body.
-const ART_FORWARD := 0.8
 const GROUND_MASK := 3
 const RIM_MASK := 6
 # Already dropping into the hole: only other props in the shaft and the shaft floor.
 const FALLING_MASK := 2
-
-# The beveled base keeps the full width and depth while letting a near-fit corner tip through.
-const BASE_OUTLINE := [
-	Vector2(-0.875,-0.525),Vector2(-0.625,-0.775),Vector2(0.625,-0.775),Vector2(0.875,-0.525),
-	Vector2(0.875,0.525),Vector2(0.625,0.775),Vector2(-0.625,0.775),Vector2(-0.875,0.525),
-]
 
 var footprint: float
 var tier: int
@@ -24,16 +15,13 @@ var specimen: String
 var alive := false
 var home: Vector3
 var gait: float
-var model: Sprite3D
-var motion: CreatureMotion
 var solid: Node3D
-var solid_base := Vector3.ZERO
 var solid_player: AnimationPlayer
-var model_origin: Vector3
-var model_scale: Vector3
 var height: float
-# Half-width of the collision hull, trimmed to the painting so narrow towers are not boxed in.
+# Half the narrower of the model's two horizontal widths: the gap it needs to drop through end-first.
 var girth: float
+# Centre of the model's bounding box in the body's own space, which stands in for its centre of mass.
+var centre := Vector3.ZERO
 # Farthest any part can reach from the base centre, upright or toppled.
 var span: float
 var hull := PackedVector3Array()
@@ -50,35 +38,27 @@ func build(kit: PropKit, region: int, kind: int, size_tier: int) -> void:
 	points = PropKit.POINTS[tier]
 	volume = pow(footprint,3)
 	clear_weight = PropKit.CLEAR_WEIGHTS[tier]
-	model = kit.illustration(region,kind,footprint)
-	if alive:
-		motion = kit.animate_creature(region,specimen,model)
-	model_origin = model.position
-	model_scale = model.scale
-	height = model.region_rect.size.y*model.pixel_size
-	add_child(model)
-	girth = minf(footprint,model.region_rect.size.x*model.pixel_size*0.5)
-	span = maxf(girth*1.03,height*0.78)
 	solid = kit.solid_model(specimen)
-	if solid:
-		solid_base = PropKit.fit(solid,girth,height)
-		add_child(solid)
-		model.visible = false
-		if motion: motion.visible = false
-		solid_player = solid.find_child("AnimationPlayer",true,false) as AnimationPlayer
-		if solid_player and solid_player.has_animation("walk"):
-			solid_player.get_animation("walk").loop_mode = Animation.LOOP_LINEAR
-			solid_player.play("walk",-1.0,randf_range(0.8,1.2))
-			solid_player.seek(randf()*solid_player.current_animation_length)
-	for corner: Vector2 in BASE_OUTLINE:
-		var foot := Vector3(corner.x*girth,0,corner.y*girth)
-		hull.append(foot)
-		hull.append(foot+Vector3.UP*height*0.78)
-	var shape := ConvexPolygonShape3D.new()
-	shape.points = hull
+	var form: Dictionary = kit.solid_form(specimen,footprint)
+	solid.scale = Vector3.ONE*form.scale
+	solid.position = form.offset
+	add_child(solid)
+	var box: AABB = form.box
+	height = box.size.y
+	girth = minf(box.size.x,box.size.z)*0.5
+	centre = box.get_center()
+	span = maxf(maxf(box.size.x,box.size.z)*0.5*1.03,height*0.78)
+	hull = form.hull
 	var collider := CollisionShape3D.new()
-	collider.shape = shape
+	collider.shape = form.shape
 	add_child(collider)
+	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+	center_of_mass = centre
+	solid_player = solid.find_child("AnimationPlayer",true,false) as AnimationPlayer
+	if alive and solid_player and solid_player.has_animation("walk"):
+		solid_player.get_animation("walk").loop_mode = Animation.LOOP_LINEAR
+		solid_player.play("walk",-1.0,randf_range(0.8,1.2))
+		solid_player.seek(randf()*solid_player.current_animation_length)
 	collision_layer = 2
 	collision_mask = GROUND_MASK
 	# The hole's rim teleports underneath resting props, which never wakes a sleeping body.
@@ -100,27 +80,7 @@ func roam(time: float, dt: float, hole: Vector3) -> void:
 	var delta := target-position
 	if freeze and delta.length_squared()>0.000001:
 		rotation.y = lerp_angle(rotation.y,atan2(delta.x,delta.z),minf(1,dt*8))
-		if absf(delta.x)>footprint*0.24:
-			model.flip_h = delta.x*motion.painted_facing<0
-	motion.pose(time,gait,model.flip_h)
-	if freeze:
-		position = position.move_toward(target,dt*step_size*2.0*motion.stride)
-	place_art(footprint*motion.lift)
-	if solid: solid.position = solid_base+Vector3(0,footprint*motion.lift,0)
-
-func _ready() -> void:
-	place_art()
-
-func place_art(lift := 0.0) -> void:
-	model.global_position = global_transform*Vector3(0,model_origin.y+lift,0)+lean()*Vector3(0,0,footprint*ART_FORWARD)
-
-# The body's tilt away from upright, without its spin about the vertical, so the painting tips with the
-# body in 3D but never turns edge-on to the fixed camera.
-func lean() -> Basis:
-	var up := global_basis.y.normalized()
-	if up.dot(Vector3.UP)>0.99999: return Basis.IDENTITY
-	if up.dot(Vector3.UP)<-0.99999: return Basis(Vector3.RIGHT,PI)
-	return Basis(Quaternion(Vector3.UP,up))
+		position = position.move_toward(target,dt*step_size*2.0)
 
 func loosen() -> void:
 	freeze = false
@@ -141,7 +101,6 @@ func settle() -> void:
 	angular_velocity = Vector3.ZERO
 	collision_mask = GROUND_MASK
 	freeze = true
-	follow_tilt()
 
 # A prop the hole leaves behind half-tipped would freeze poking through the floor. Nearly upright
 # ones stand back up; the rest fall the rest of the way onto their side, resting on the ground.
@@ -161,21 +120,4 @@ func lie_on_ground() -> void:
 		position.y -= lowest-0.004
 
 func centroid() -> Vector3:
-	return global_transform*Vector3(0,height*0.39,0)
-
-# At rest the painting faces the camera; once the body tips, the painting tips with it in 3D.
-func follow_tilt() -> void:
-	var up := global_basis.y.normalized()
-	if up.dot(Vector3.UP)>0.9995:
-		if model.billboard!=BaseMaterial3D.BILLBOARD_ENABLED:
-			model.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-			if motion: motion.set_instance_shader_parameter("face_camera",true)
-		model.scale = model_scale
-		place_art()
-		return
-	model.billboard = BaseMaterial3D.BILLBOARD_DISABLED
-	if motion: motion.set_instance_shader_parameter("face_camera",false)
-	model.global_basis = lean()*get_viewport().get_camera_3d().global_basis
-	model.scale = model_scale
-	place_art()
-
+	return global_transform*centre

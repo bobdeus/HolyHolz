@@ -259,8 +259,6 @@ func options() -> void:
 	audio.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	var vibration := action(list,"Haptics     "+("On" if Journal.haptics else "Off"),toggle_haptics)
 	vibration.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	var look := action(list,"Look     "+("3D models" if Journal.three_d else "Painted"),toggle_look)
-	look.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	if OS.has_feature("android"):
 		action(list,"Automatic updates",updates).alignment = HORIZONTAL_ALIGNMENT_LEFT
 	space(list,false,8)
@@ -311,7 +309,7 @@ func credits() -> void:
 	notices.add_theme_font_override("normal_font",body_font)
 	notices.add_theme_font_size_override("normal_font_size",16)
 	notices.add_theme_color_override("default_color",INK)
-	var sections := PackedStringArray(["HolyHolz", "Illustrations created with OpenAI image generation for HolyHolz. Game art direction, shaders, icon, levels and synthesized sound are original to the game.", "3D models", "3D look models by Kenney (kenney.nl), released under CC0.", "Godot Engine", Engine.get_license_text()])
+	var sections := PackedStringArray(["HolyHolz", "Illustrations created with OpenAI image generation for HolyHolz. Game art direction, shaders, icon, levels and synthesized sound are original to the game.", "3D models", "3D models by Kenney (kenney.nl), released under CC0.", "Godot Engine", Engine.get_license_text()])
 	for component in Engine.get_copyright_info():
 		sections.append(component["name"])
 		for part in component["parts"]:
@@ -324,11 +322,6 @@ func credits() -> void:
 
 func toggle_sound() -> void:
 	Journal.sound = not Journal.sound
-	Journal.persist()
-	options()
-
-func toggle_look() -> void:
-	Journal.three_d = not Journal.three_d
 	Journal.persist()
 	options()
 

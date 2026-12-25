@@ -7,7 +7,7 @@ signal steered
 const START_RADIUS := 0.055
 # Share of each size's pieces the hole must swallow before the next size fits. It rises with size, so the
 # hole grows quickly at first and then slows: the knee of the curve.
-const UNLOCK_SHARES := [0.11,0.15,0.19,0.23,0.27,0.31]
+const UNLOCK_SHARES := [0.12,0.16,0.20,0.24,0.28,0.32]
 # Largest growth one piece can give, as a share of the hole's width, so nothing makes it balloon.
 const MAX_STEP := 0.02
 # How quickly the drawn hole widens toward its new size, per second.
@@ -113,8 +113,6 @@ var camera_center := Vector3.ZERO
 func _ready() -> void:
 	pack = Routes.STAGES[stage]
 	region = pack.region
-	var journal := get_node_or_null("/root/Journal")
-	kit.three_d = journal!=null and journal.three_d
 	rng.seed = pack.layout_seed
 	seconds = pack.duration_sec
 	measure_tiers()
@@ -225,17 +223,12 @@ func build_land() -> void:
 			2: p = Vector3(axis,0,-outer)
 			3: p = Vector3(outer,0,axis)
 		var kinds := [[11,15,5],[9,19,6],[0,3,14],[14,15,14]]
-		var deco := kit.illustration(region,kinds[region][i%3],rng.randf_range(1.3,2.4)*scenery)
-		deco.flip_h = rng.randf()>0.5
-		var solid := kit.solid_model(PropKit.NAMES[region][kinds[region][i%3]])
-		if solid:
-			PropKit.fit(solid,deco.region_rect.size.x*deco.pixel_size*0.5,deco.region_rect.size.y*deco.pixel_size)
-			solid.position += p
-			solid.rotation.y = rng.randf_range(-PI,PI)
-			add_child(solid)
-			deco.free()
-			continue
-		deco.position += p
+		var specimen: String = PropKit.NAMES[region][kinds[region][i%3]]
+		var form := kit.solid_form(specimen,rng.randf_range(1.3,2.4)*scenery)
+		var deco := kit.solid_model(specimen)
+		deco.scale = Vector3.ONE*form.scale
+		deco.position = form.offset+p
+		deco.rotation.y = rng.randf_range(-PI,PI)
 		add_child(deco)
 
 func build_hole() -> void:
@@ -319,7 +312,6 @@ func plant() -> void:
 				prop.build(kit,region,kind,tier)
 				prop.position = Vector3(pos.x,0.004,pos.y)
 				prop.rotation.y = rng.randf_range(-PI,PI)
-				prop.model.flip_h = cos(prop.rotation.y)<0.0
 				prop.home = prop.position
 				prop.gait = rng.randf()*TAU
 				prop.shadow_index = planted
@@ -570,14 +562,13 @@ func _physics_process(dt: float) -> void:
 		var mask := FieldProp.RIM_MASK if dist+prop.span*1.5<rim_outer else FieldProp.GROUND_MASK
 		var weight: Vector3 = prop.centroid()
 		var over_gap := Vector2(weight.x-hole.position.x,weight.z-hole.position.z).length()<gap
-		if prop.collision_mask==FieldProp.FALLING_MASK or (over_gap and prop.girth<gap and weight.y<prop.height*0.37):
+		if prop.collision_mask==FieldProp.FALLING_MASK or (over_gap and prop.girth<gap and weight.y<prop.centre.y*0.95):
 			mask = FieldProp.FALLING_MASK
 		if prop.collision_mask!=mask: prop.collision_mask = mask
 		# Swallowed once its weight has dropped well into the shaft, however it got there.
 		if prop.centroid().y < -maxf(gap*0.9,prop.height*0.5):
 			consume(prop)
 			continue
-		prop.follow_tilt()
 	seconds = maxf(0,seconds-dt)
 	widen(dt)
 	update_camera(1.0-exp(-dt*7))

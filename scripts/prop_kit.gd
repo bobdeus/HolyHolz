@@ -56,8 +56,7 @@ static func footprint_of(specimen: String, tier: int) -> float:
 	if not REAL_SIZES.has(specimen): return RADII[tier]*WORLD_SCALE*0.3
 	return REAL_SIZES[specimen]*WORLD_SCALE
 
-# 3D look: one CC0 model (Kenney, kenney.nl) per kind. Each is fitted to the same physics body as the painting,
-# so the 3D look plays exactly like the painted one.
+# One CC0 model (Kenney, kenney.nl) per kind, shown at the kind's true size.
 const MODELS := {
 	"Pine cone":"res://assets/models/nature-kit/tree_pineSmallC.glb",
 	"Toadstool":"res://assets/models/nature-kit/mushroom_red.glb",
@@ -167,19 +166,21 @@ const MODELS := {
 	"Gooseberry":"res://assets/models/food-kit/lemon.glb",
 	"Apricot":"res://assets/models/food-kit/tomato.glb",
 }
-var three_d := false
 var model_scenes := {}
+var outlines := {}
+var forms := {}
 
 func solid_model(specimen: String) -> Node3D:
-	if not three_d or not MODELS.has(specimen): return null
 	if not model_scenes.has(specimen): model_scenes[specimen] = load(MODELS[specimen])
 	return model_scenes[specimen].instantiate()
 
-# Scale a model uniformly into a box no wider than twice half_width and no taller than height, standing on
-# its base and centred. Returns the offset that puts it there, which is also set as its position.
-static func fit(solid: Node3D, half_width: float, height: float) -> Vector3:
+# Bounding box and convex outline of a model at its authored scale, worked out once per kind.
+func outline(specimen: String) -> Dictionary:
+	if outlines.has(specimen): return outlines[specimen]
+	var solid := solid_model(specimen)
 	var box := AABB()
 	var first := true
+	var points := PackedVector3Array()
 	var stack: Array = [[solid,Transform3D.IDENTITY]]
 	while not stack.is_empty():
 		var item: Array = stack.pop_back()
@@ -189,15 +190,39 @@ static func fit(solid: Node3D, half_width: float, height: float) -> Vector3:
 			var piece: AABB = to_root*node.mesh.get_aabb()
 			box = piece if first else box.merge(piece)
 			first = false
+			var convex: ConvexPolygonShape3D = node.mesh.create_convex_shape(true,true)
+			if convex:
+				for point in convex.points: points.append(to_root*point)
 		for child in node.get_children():
 			if child is Node3D: stack.append([child,to_root*child.transform])
-	if first: return Vector3.ZERO
-	var across := maxf(box.size.x,box.size.z)
-	var scale := minf(2.0*half_width/maxf(across,0.0001),height/maxf(box.size.y,0.0001))
-	var base := Vector3(-(box.position.x+box.size.x*0.5)*scale,-box.position.y*scale,-(box.position.z+box.size.z*0.5)*scale)
-	solid.scale = Vector3.ONE*scale
-	solid.position = base
-	return base
+	solid.free()
+	# Keep the outermost points; that is what the hull is made of.
+	if points.size()>160:
+		var middle := box.get_center()
+		var sorted := Array(points)
+		sorted.sort_custom(func(a: Vector3,b: Vector3): return a.distance_squared_to(middle)>b.distance_squared_to(middle))
+		points = PackedVector3Array(sorted.slice(0,160))
+	outlines[specimen] = {box = box, points = points}
+	return outlines[specimen]
+
+# The model scaled so its wider horizontal half-width is the given footprint, standing on its base and
+# centred on the body, with a collision hull that matches it.
+func solid_form(specimen: String, footprint: float) -> Dictionary:
+	var key := "%s@%f" % [specimen,footprint]
+	if forms.has(key): return forms[key]
+	var shape_of := outline(specimen)
+	var box: AABB = shape_of.box
+	var scale := footprint/maxf(maxf(box.size.x,box.size.z)*0.5,0.0001)
+	var offset := Vector3(-box.get_center().x*scale,-box.position.y*scale,-box.get_center().z*scale)
+	var hull := PackedVector3Array()
+	for point: Vector3 in shape_of.points: hull.append(point*scale+offset)
+	var shape := ConvexPolygonShape3D.new()
+	shape.points = hull
+	forms[key] = {
+		scale = scale, offset = offset, hull = hull, shape = shape,
+		box = AABB(box.position*scale+offset,box.size*scale),
+	}
+	return forms[key]
 
 var sheets := {}
 var skins := {}
