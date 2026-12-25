@@ -10,5 +10,5 @@ harvest = 0
 layout_seed = 4213
 layout = 0
 columns = 8
-duration_sec = 120
+duration_sec = 240
 target_percent = 64

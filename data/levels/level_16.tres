@@ -9,5 +9,5 @@ region = 2
 layout_seed = 1680
 layout = 0
 columns = 9
-duration_sec = 90
+duration_sec = 180
 target_percent = 75

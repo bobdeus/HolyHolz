@@ -5,13 +5,20 @@ signal collected(points: int, combo: int, gift: String, big: bool)
 signal finished
 signal steered
 const START_RADIUS := 0.055
-# Share of each size's pieces the hole must swallow before the next size fits.
-const UNLOCK_SHARES := [0.22,0.24,0.26,0.28,0.30,0.32]
+# Share of each size's pieces the hole must swallow before the next size fits. It rises with size, so the
+# hole grows quickly at first and then slows: the knee of the curve.
+const UNLOCK_SHARES := [0.10,0.14,0.19,0.25,0.31,0.38]
+# Largest growth one piece can give, as a share of the hole's width, so nothing makes it balloon.
+const MAX_STEP := 0.03
+# How quickly the drawn hole widens toward its new size, per second.
+const WIDEN_RATE := 3.0
 # Each size lives in a ring whose radius is proportional to that size's typical piece, so the clearing
 # runs from crumbs at the centre to buildings at the edge, and every ring takes about as long to cross.
 const BAND_NEAR := 3.0
 const BAND_FAR := 10.0
-const BASE_COUNTS := [150,130,110,90,70,45,20]
+# Far more small things than big ones. Each ring is widened to hold its count at the same spacing.
+const BASE_COUNTS := [520,320,200,120,70,40,22]
+const RING_ROOM := 5.2
 # Pieces up to this size are laid out in groups; bigger ones stand alone.
 const GROUPED_TIERS := 4
 const GROUP_SIZES := [Vector2i(10,26),Vector2i(7,16),Vector2i(5,10),Vector2i(3,6)]
@@ -60,7 +67,8 @@ var speed_charges := 0
 var magnet_charges := 0
 var roam_time := 0.0
 var creatures: Array[FieldProp] = []
-var elapsed_volume := 0.0
+var growth_log := 0.0
+var target_radius := 0.0
 # Growth paid per unit of swallowed volume, by size, worked out from how many pieces the clearing holds.
 var growth_rates: Array[float] = []
 # Typical footprint of each size in this clearing; the next size "fits" once its typical piece does.
@@ -105,7 +113,7 @@ func _ready() -> void:
 	rng.seed = pack.layout_seed
 	seconds = pack.duration_sec
 	measure_tiers()
-	extent = tier_sizes[-1]*(BAND_FAR+1.0)*(1.0+(pack.columns-8)*0.03)
+	extent = tier_sizes[-1]*(ring_far(tier_sizes.size()-1)+1.0)*(1.0+(pack.columns-8)*0.03)
 	lot_mat.shader = preload("res://shaders/lot.gdshader")
 	lot_mat.set_shader_parameter("region",region)
 	lot_mat.set_shader_parameter("paving",Routes.color(region,0).lerp(Color("b39578"),0.47))
@@ -251,14 +259,12 @@ func build_hole() -> void:
 	resize_pit()
 
 func plant() -> void:
-	var n: int = pack.columns
 	shadows.transform_format = MultiMesh.TRANSFORM_3D
 	var quad := PlaneMesh.new()
 	quad.size = Vector2.ONE
 	shadows.mesh = quad
 	var counts: Array[int] = []
-	for tier in BASE_COUNTS.size():
-		counts.append(BASE_COUNTS[tier]+(n-8)*(1 if tier>=4 else BASE_COUNTS[tier]/12))
+	for tier in BASE_COUNTS.size(): counts.append(tier_count(tier))
 	shadows.instance_count = counts.reduce(func(a: int,b: int): return a+b,0)
 	var shadow_field := MultiMeshInstance3D.new()
 	shadow_field.multimesh = shadows
@@ -317,10 +323,10 @@ func plant() -> void:
 				footprints[tier].append(prop.footprint)
 	set_growth_rates(footprints)
 
-# Every piece in a ring is worth the same growth, so swallowing UNLOCK_SHARES of a ring's pieces carries
-# the hole to where the next
-# size's typical piece fits, however many pieces the clearing holds and however big they really are.
-# The largest size keeps the rate of the one below it.
+# Growth is a percentage of the hole's width per piece, the same for every piece in a ring, so swallowing
+# UNLOCK_SHARES of a ring's pieces carries the hole to where the next size's typical piece fits. Bigger
+# things are worth more, but no piece can widen the hole by more than MAX_STEP. The largest size grows the
+# hole at half the rate of the one below it, so it eases off at the end instead of running away.
 func set_growth_rates(footprints: Array) -> void:
 	growth_rates.clear()
 	size_marks.clear()
@@ -329,14 +335,15 @@ func set_growth_rates(footprints: Array) -> void:
 		size_marks.append(sizes[sizes.size()/2] if sizes.size()>0 else 0.0)
 	start_radius = maxf(START_RADIUS,footprints[0][-1]/0.9)
 	radius = start_radius
+	target_radius = start_radius
 	resize_pit()
 	for tier in footprints.size():
 		if tier+1>=footprints.size():
-			growth_rates.append(growth_rates[tier-1])
+			growth_rates.append(growth_rates[tier-1]*0.5)
 			break
 		var from: float = start_radius if tier==0 else size_marks[tier]/0.95
 		var to: float = maxf(size_marks[tier+1]/0.95,from*1.15)
-		growth_rates.append((to*to-from*from)/maxf(footprints[tier].size()*UNLOCK_SHARES[tier],1.0))
+		growth_rates.append(minf(MAX_STEP,log(to/from)/maxf(footprints[tier].size()*UNLOCK_SHARES[tier],1.0)))
 
 func arrange(count: int, spacing: float, tier: int) -> Array[Vector2]:
 	var offsets: Array[Vector2] = []
@@ -374,6 +381,13 @@ func arrange(count: int, spacing: float, tier: int) -> Array[Vector2]:
 		offsets[i] = offsets[i].rotated(turn)+Vector2(rng.randf_range(-0.08,0.08),rng.randf_range(-0.08,0.08))*spacing
 	return offsets
 
+func tier_count(tier: int) -> int:
+	return BASE_COUNTS[tier]+(pack.columns-8)*(1 if tier>=4 else BASE_COUNTS[tier]/12)
+
+# Outer edge of a size's ring, in that size's typical pieces: wide enough to hold all of them at their spacing.
+func ring_far(tier: int) -> float:
+	return maxf(BAND_FAR,sqrt(BAND_NEAR*BAND_NEAR+tier_count(tier)*RING_ROOM))
+
 func find_patch(tier: int, footprint: float, index: int, count: int, phase: float, occupied: Array[Vector3]) -> Vector2:
 	var angle := phase+TAU*index/count
 	var best := Vector2.ZERO
@@ -382,7 +396,7 @@ func find_patch(tier: int, footprint: float, index: int, count: int, phase: floa
 		var a := angle+rng.randf_range(-0.5,0.5)*minf(1.0,(attempt+1.0)*TAU/count)
 		# Whole groups sit inside their band, which also keeps the hole's starting spot clear.
 		var near_edge := tier_sizes[tier]*BAND_NEAR+footprint
-		var r := rng.randf_range(near_edge,maxf(tier_sizes[tier]*BAND_FAR,near_edge+footprint))
+		var r := rng.randf_range(near_edge,maxf(tier_sizes[tier]*ring_far(tier),near_edge+footprint))
 		# Keep a few groups of the first pickups close to where the hole starts.
 		if tier==0 and index%4==0: r = near_edge+rng.randf_range(0.0,tier_sizes[0]*3.0)
 		var dir := Vector2.from_angle(a)
@@ -537,10 +551,20 @@ func _physics_process(dt: float) -> void:
 			continue
 		prop.follow_tilt()
 	seconds = maxf(0,seconds-dt)
+	widen(dt)
 	update_camera(1.0-exp(-dt*7))
 	if seconds<=0 or eaten>=total:
 		ending = true
 		finished.emit()
+
+# The hole widens smoothly toward its new size rather than jumping, a little at a time.
+func widen(dt: float) -> void:
+	if radius>=target_radius: return
+	radius = minf(target_radius,radius+maxf((target_radius-radius)*(1.0-exp(-dt*WIDEN_RATE)),radius*0.0005))
+	resize_pit()
+	while fitting_tier+1 < size_marks.size() and size_marks[fitting_tier+1] < opening()*0.95:
+		fitting_tier += 1
+		new_size_left = 2.3
 
 func consume(prop: FieldProp) -> void:
 	if prop.counted: return
@@ -550,18 +574,14 @@ func consume(prop: FieldProp) -> void:
 	near.erase(prop)
 	if prop.alive: creatures.erase(prop)
 	eaten += prop.clear_weight
-	elapsed_volume += growth_rates[prop.tier]
-	radius = sqrt(start_radius*start_radius+elapsed_volume)
+	growth_log += growth_rates[prop.tier]
+	target_radius = start_radius*exp(growth_log)
 	since_swallow = 0.0
 	guide_text = ""
-	while fitting_tier+1 < size_marks.size() and size_marks[fitting_tier+1] < opening()*0.95:
-		fitting_tier += 1
-		new_size_left = 2.3
 	pulse = 1.0
 	combo = mini(5,combo+1) if combo_left>0 else 1
 	combo_left = 0.6
 	max_combo = maxi(combo,max_combo)
-	resize_pit()
 	var gain := prop.points*combo
 	score += gain
 	collected.emit(gain,combo,prop.specimen if prop.tier==6 else "",prop.tier>=4)
