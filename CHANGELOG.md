@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/bobdeus/HolyHolz/compare/v1.0.0...v1.1.0) (2026-12-25)
+
+
+### Features
+
+* double the timer on every level except the easiest ones ([fef8765](https://github.com/bobdeus/HolyHolz/commit/fef8765cb5f2283246985b8f77509149e1ac5e21))
+
 ## [1.0.0](https://github.com/bobdeus/HolyHolz/compare/v0.10.0...v1.0.0) (2026-12-25)
 
 
