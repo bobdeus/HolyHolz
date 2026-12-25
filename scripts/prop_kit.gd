@@ -157,14 +157,14 @@ const MODELS := {
 	"Apple tree":"res://assets/models/nature-kit/tree_oak.glb",
 	"Farm stand":"res://assets/models/fantasy-town-kit/stall-red.glb",
 	"Glasshouse":"res://assets/models/space-kit/hangar_roundGlass.glb",
-	"Cider mill":"res://assets/models/fantasy-town-kit/watermill.glb",
+	"Cider mill":"res://assets/models/custom/cider-mill.glb",
 	"Bumblebee":"res://assets/models/cube-pets/animal-bee.glb",
 	"Cottontail":"res://assets/models/cube-pets/animal-bunny.glb",
 	"Mallard":"res://assets/models/cube-pets/animal-mallard.glb",
-	"Orchard tractor":"res://assets/models/holiday-kit/train-locomotive.glb",
+	"Orchard tractor":"res://assets/models/custom/orchard-tractor.glb",
 	"Grain silo":"res://assets/models/city-kit-industrial/detail-tank-large.glb",
-	"Gooseberry":"res://assets/models/food-kit/lemon.glb",
-	"Apricot":"res://assets/models/food-kit/tomato.glb",
+	"Gooseberry":"res://assets/models/custom/gooseberry.glb",
+	"Apricot":"res://assets/models/custom/apricot.glb",
 }
 var model_scenes := {}
 var outlines := {}

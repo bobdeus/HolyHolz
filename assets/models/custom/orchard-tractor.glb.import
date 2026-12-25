@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://cfravo55jpwti"
-path="res://.godot/imported/train-locomotive.glb-02d32941d3b26f01967f627a7dee98a5.scn"
+uid="uid://brxu24stox1dl"
+path="res://.godot/imported/orchard-tractor.glb-be518291c23df17a103dcfa674575608.scn"
 
 [deps]
 
-source_file="res://assets/models/holiday-kit/train-locomotive.glb"
-dest_files=["res://.godot/imported/train-locomotive.glb-02d32941d3b26f01967f627a7dee98a5.scn"]
+source_file="res://assets/models/custom/orchard-tractor.glb"
+dest_files=["res://.godot/imported/orchard-tractor.glb-be518291c23df17a103dcfa674575608.scn"]
 
 [params]
 

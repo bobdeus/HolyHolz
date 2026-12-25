@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bkdxrikkcoqpj"
-path="res://.godot/imported/watermill.glb-9c39cc9247f74270bb11e24ba22a3043.scn"
+uid="uid://cauo80cipaiur"
+path="res://.godot/imported/cider-mill.glb-7abe4436ac7c98fdd65ae1d88198f8d4.scn"
 
 [deps]
 
-source_file="res://assets/models/fantasy-town-kit/watermill.glb"
-dest_files=["res://.godot/imported/watermill.glb-9c39cc9247f74270bb11e24ba22a3043.scn"]
+source_file="res://assets/models/custom/cider-mill.glb"
+dest_files=["res://.godot/imported/cider-mill.glb-7abe4436ac7c98fdd65ae1d88198f8d4.scn"]
 
 [params]
 

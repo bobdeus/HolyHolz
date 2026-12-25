@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://5hn4vls220qh"
-path="res://.godot/imported/lemon.glb-7b79f35d7dd13765c5c914088db27656.scn"
+uid="uid://dw04csiwwjkt7"
+path="res://.godot/imported/apricot.glb-d750e54f71bc8e42275d74aadc602c72.scn"
 
 [deps]
 
-source_file="res://assets/models/food-kit/lemon.glb"
-dest_files=["res://.godot/imported/lemon.glb-7b79f35d7dd13765c5c914088db27656.scn"]
+source_file="res://assets/models/custom/apricot.glb"
+dest_files=["res://.godot/imported/apricot.glb-d750e54f71bc8e42275d74aadc602c72.scn"]
 
 [params]
 

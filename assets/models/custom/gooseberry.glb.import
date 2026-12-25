@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bnfvp7xkcx6sk"
-path="res://.godot/imported/tomato.glb-e1018244fdbf73ed8867df89d6bb4032.scn"
+uid="uid://b2y48e1r7uyrw"
+path="res://.godot/imported/gooseberry.glb-871811715784ce02206d3f2d8ddfb796.scn"
 
 [deps]
 
-source_file="res://assets/models/food-kit/tomato.glb"
-dest_files=["res://.godot/imported/tomato.glb-e1018244fdbf73ed8867df89d6bb4032.scn"]
+source_file="res://assets/models/custom/gooseberry.glb"
+dest_files=["res://.godot/imported/gooseberry.glb-871811715784ce02206d3f2d8ddfb796.scn"]
 
 [params]
 
