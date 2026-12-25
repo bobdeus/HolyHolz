@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/bobdeus/HolyHolz/compare/v1.1.0...v1.2.0) (2026-12-25)
+
+
+### Features
+
+* accurate multi-piece hitboxes and every object swallowable ([0ddf88b](https://github.com/bobdeus/HolyHolz/commit/0ddf88b3d23f0ee6104d745371d4977e69a88559))
+
 ## [1.1.0](https://github.com/bobdeus/HolyHolz/compare/v1.0.0...v1.1.0) (2026-12-25)
 
 
