@@ -56,6 +56,149 @@ static func footprint_of(specimen: String, tier: int) -> float:
 	if not REAL_SIZES.has(specimen): return RADII[tier]*WORLD_SCALE*0.3
 	return REAL_SIZES[specimen]*WORLD_SCALE
 
+# 3D look: one CC0 model (Kenney, kenney.nl) per kind. Each is fitted to the same physics body as the painting,
+# so the 3D look plays exactly like the painted one.
+const MODELS := {
+	"Pine cone":"res://assets/models/nature-kit/tree_pineSmallC.glb",
+	"Toadstool":"res://assets/models/nature-kit/mushroom_red.glb",
+	"Sapling":"res://assets/models/nature-kit/tree_small.glb",
+	"Split billet":"res://assets/models/survival-kit/resource-wood.glb",
+	"Axe head":"res://assets/models/survival-kit/tool-axe.glb",
+	"Stump":"res://assets/models/nature-kit/stump_roundDetailed.glb",
+	"Timber roll":"res://assets/models/nature-kit/log_large.glb",
+	"Toolbox":"res://assets/models/survival-kit/chest.glb",
+	"Water jug":"res://assets/models/survival-kit/bucket.glb",
+	"Chopping block":"res://assets/models/nature-kit/stump_square.glb",
+	"Sawhorse":"res://assets/models/survival-kit/workbench.glb",
+	"Young fir":"res://assets/models/nature-kit/tree_pineTallA.glb",
+	"Log stack":"res://assets/models/nature-kit/log_stackLarge.glb",
+	"Handcart":"res://assets/models/fantasy-town-kit/cart.glb",
+	"Trail sign":"res://assets/models/nature-kit/sign.glb",
+	"Tall spruce":"res://assets/models/nature-kit/tree_pineTallD_detailed.glb",
+	"Ranger hut":"res://assets/models/city-kit-suburban/building-type-c.glb",
+	"Lumber wagon":"res://assets/models/holiday-kit/train-wagon-logs.glb",
+	"Watchtower":"res://assets/models/pirate-kit/tower-watch.glb",
+	"Timber rack":"res://assets/models/nature-kit/log_stack.glb",
+	"Acorn":"res://assets/models/food-kit/coconut.glb",
+	"Ladybird":"res://assets/models/cube-pets/animal-beetle.glb",
+	"Field mouse":"res://assets/models/cube-pets/animal-mouse.glb",
+	"Red squirrel":"res://assets/models/cube-pets/animal-squirrel.glb",
+	"Snowshoe hare":"res://assets/models/cube-pets/animal-bunny.glb",
+	"Tree frog":"res://assets/models/cube-pets/animal-axolotl.glb",
+	"Sawmill":"res://assets/models/fantasy-town-kit/watermill-wide.glb",
+	"Timber lodge":"res://assets/models/city-kit-suburban/building-type-h.glb",
+	"Clock tower":"res://assets/models/pirate-kit/tower-complete-large.glb",
+	"Pine nut":"res://assets/models/food-kit/cookie.glb",
+	"Float":"res://assets/models/watercraft-kit/buoy.glb",
+	"Scallop":"res://assets/models/food-kit/mussel-open.glb",
+	"Tin can":"res://assets/models/food-kit/can-small.glb",
+	"Glass float":"res://assets/models/pirate-kit/bottle.glb",
+	"Mooring pin":"res://assets/models/fantasy-town-kit/pillar-wood.glb",
+	"Lobster pot":"res://assets/models/survival-kit/box-open.glb",
+	"Barrel":"res://assets/models/pirate-kit/barrel.glb",
+	"Lifebuoy":"res://assets/models/food-kit/donut.glb",
+	"Fish crate":"res://assets/models/pirate-kit/crate.glb",
+	"Channel marker":"res://assets/models/watercraft-kit/arrow-standing.glb",
+	"Rowboat":"res://assets/models/watercraft-kit/boat-row-small.glb",
+	"Pier lamp":"res://assets/models/fantasy-town-kit/lantern.glb",
+	"Capstan":"res://assets/models/survival-kit/barrel-open.glb",
+	"Fish stall":"res://assets/models/fantasy-town-kit/stall-green.glb",
+	"Sail dinghy":"res://assets/models/watercraft-kit/boat-sail-a.glb",
+	"Lighthouse":"res://assets/models/pirate-kit/tower-complete-small.glb",
+	"Trawler":"res://assets/models/watercraft-kit/boat-fishing-small.glb",
+	"Dock crane":"res://assets/models/city-kit-industrial/water-tower.glb",
+	"Harbour shed":"res://assets/models/watercraft-kit/boat-house-a.glb",
+	"Beacon tower":"res://assets/models/pirate-kit/tower-base-door.glb",
+	"Cowrie shell":"res://assets/models/food-kit/mussel.glb",
+	"Sand crab":"res://assets/models/cube-pets/animal-crab.glb",
+	"Herring gull":"res://assets/models/cube-pets/animal-eagle.glb",
+	"Hermit crab":"res://assets/models/cube-pets/animal-crab.glb",
+	"Cannery":"res://assets/models/city-kit-industrial/building-c.glb",
+	"Ferry terminal":"res://assets/models/city-kit-industrial/building-f.glb",
+	"Core sample":"res://assets/models/space-kit/pipe_end.glb",
+	"Power cell":"res://assets/models/space-kit/barrel.glb",
+	"Antenna":"res://assets/models/space-kit/machine_wireless.glb",
+	"Ore shard":"res://assets/models/space-kit/rock_crystals.glb",
+	"Data reel":"res://assets/models/space-kit/pipe_ring.glb",
+	"Fuel drum":"res://assets/models/space-kit/barrels.glb",
+	"Supply case":"res://assets/models/survival-kit/box.glb",
+	"Thruster":"res://assets/models/space-kit/rocket_finsA.glb",
+	"Solar tile":"res://assets/models/city-kit-industrial/solar-panel-flat.glb",
+	"Survey probe":"res://assets/models/space-kit/satelliteDish.glb",
+	"Rover":"res://assets/models/space-kit/rover.glb",
+	"Dish array":"res://assets/models/space-kit/satelliteDish_large.glb",
+	"Oxygen bank":"res://assets/models/space-kit/machine_barrelLarge.glb",
+	"Landing skid":"res://assets/models/space-kit/supports_low.glb",
+	"Relay mast":"res://assets/models/space-kit/machine_wirelessCable.glb",
+	"Moon lander":"res://assets/models/space-kit/craft_miner.glb",
+	"Freight pod":"res://assets/models/space-kit/craft_cargoA.glb",
+	"Launch gantry":"res://assets/models/space-kit/supports_high.glb",
+	"Habitat":"res://assets/models/space-kit/hangar_roundA.glb",
+	"Deep space relay":"res://assets/models/space-kit/satelliteDish_detailed.glb",
+	"Meteor chip":"res://assets/models/space-kit/meteor_half.glb",
+	"Glow mite":"res://assets/models/cube-pets/animal-caterpillar.glb",
+	"Moon hare":"res://assets/models/cube-pets/animal-jackalope.glb",
+	"Lunar moth":"res://assets/models/cube-pets/animal-bee.glb",
+	"Observatory":"res://assets/models/space-kit/hangar_roundGlass.glb",
+	"Freight hangar":"res://assets/models/space-kit/hangar_largeA.glb",
+	"Twin cherries":"res://assets/models/food-kit/cherries.glb",
+	"Strawberry":"res://assets/models/food-kit/strawberry.glb",
+	"Grape bunch":"res://assets/models/food-kit/grapes.glb",
+	"Apple":"res://assets/models/food-kit/apple.glb",
+	"Pear":"res://assets/models/food-kit/pear.glb",
+	"Orange":"res://assets/models/food-kit/orange.glb",
+	"Banana bunch":"res://assets/models/food-kit/banana.glb",
+	"Watermelon":"res://assets/models/food-kit/watermelon.glb",
+	"Pineapple":"res://assets/models/food-kit/pineapple.glb",
+	"Pumpkin":"res://assets/models/food-kit/pumpkin.glb",
+	"Picking basket":"res://assets/models/food-kit/bowl.glb",
+	"Cider barrel":"res://assets/models/food-kit/barrel.glb",
+	"Fruit crate":"res://assets/models/survival-kit/box.glb",
+	"Market cart":"res://assets/models/fantasy-town-kit/cart-high.glb",
+	"Apple tree":"res://assets/models/nature-kit/tree_oak.glb",
+	"Farm stand":"res://assets/models/fantasy-town-kit/stall-red.glb",
+	"Glasshouse":"res://assets/models/space-kit/hangar_roundGlass.glb",
+	"Cider mill":"res://assets/models/fantasy-town-kit/windmill.glb",
+	"Bumblebee":"res://assets/models/cube-pets/animal-bee.glb",
+	"Cottontail":"res://assets/models/cube-pets/animal-bunny.glb",
+	"Mallard":"res://assets/models/cube-pets/animal-mallard.glb",
+	"Orchard tractor":"res://assets/models/holiday-kit/train-locomotive.glb",
+	"Grain silo":"res://assets/models/city-kit-industrial/detail-tank-large.glb",
+	"Gooseberry":"res://assets/models/food-kit/lemon.glb",
+	"Apricot":"res://assets/models/food-kit/tomato.glb",
+}
+var three_d := false
+var model_scenes := {}
+
+func solid_model(specimen: String) -> Node3D:
+	if not three_d or not MODELS.has(specimen): return null
+	if not model_scenes.has(specimen): model_scenes[specimen] = load(MODELS[specimen])
+	return model_scenes[specimen].instantiate()
+
+# Scale a model uniformly into a box no wider than twice half_width and no taller than height, standing on
+# its base and centred. Returns the offset that puts it there, which is also set as its position.
+static func fit(solid: Node3D, half_width: float, height: float) -> Vector3:
+	var box := AABB()
+	var first := true
+	var stack: Array = [[solid,Transform3D.IDENTITY]]
+	while not stack.is_empty():
+		var item: Array = stack.pop_back()
+		var node: Node3D = item[0]
+		var to_root: Transform3D = item[1]
+		if node is MeshInstance3D and node.mesh:
+			var piece: AABB = to_root*node.mesh.get_aabb()
+			box = piece if first else box.merge(piece)
+			first = false
+		for child in node.get_children():
+			if child is Node3D: stack.append([child,to_root*child.transform])
+	if first: return Vector3.ZERO
+	var across := maxf(box.size.x,box.size.z)
+	var scale := minf(2.0*half_width/maxf(across,0.0001),height/maxf(box.size.y,0.0001))
+	var base := Vector3(-(box.position.x+box.size.x*0.5)*scale,-box.position.y*scale,-(box.position.z+box.size.z*0.5)*scale)
+	solid.scale = Vector3.ONE*scale
+	solid.position = base
+	return base
+
 var sheets := {}
 var skins := {}
 var creature_materials := {}

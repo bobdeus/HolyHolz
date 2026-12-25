@@ -26,6 +26,9 @@ var home: Vector3
 var gait: float
 var model: Sprite3D
 var motion: CreatureMotion
+var solid: Node3D
+var solid_base := Vector3.ZERO
+var solid_player: AnimationPlayer
 var model_origin: Vector3
 var model_scale: Vector3
 var height: float
@@ -56,6 +59,17 @@ func build(kit: PropKit, region: int, kind: int, size_tier: int) -> void:
 	add_child(model)
 	girth = minf(footprint,model.region_rect.size.x*model.pixel_size*0.5)
 	span = maxf(girth*1.03,height*0.78)
+	solid = kit.solid_model(specimen)
+	if solid:
+		solid_base = PropKit.fit(solid,girth,height)
+		add_child(solid)
+		model.visible = false
+		if motion: motion.visible = false
+		solid_player = solid.find_child("AnimationPlayer",true,false) as AnimationPlayer
+		if solid_player and solid_player.has_animation("walk"):
+			solid_player.get_animation("walk").loop_mode = Animation.LOOP_LINEAR
+			solid_player.play("walk",-1.0,randf_range(0.8,1.2))
+			solid_player.seek(randf()*solid_player.current_animation_length)
 	for corner: Vector2 in BASE_OUTLINE:
 		var foot := Vector3(corner.x*girth,0,corner.y*girth)
 		hull.append(foot)
@@ -92,6 +106,7 @@ func roam(time: float, dt: float, hole: Vector3) -> void:
 	if freeze:
 		position = position.move_toward(target,dt*step_size*2.0*motion.stride)
 	place_art(footprint*motion.lift)
+	if solid: solid.position = solid_base+Vector3(0,footprint*motion.lift,0)
 
 func _ready() -> void:
 	place_art()

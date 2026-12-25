@@ -113,6 +113,8 @@ var camera_center := Vector3.ZERO
 func _ready() -> void:
 	pack = Routes.STAGES[stage]
 	region = pack.region
+	var journal := get_node_or_null("/root/Journal")
+	kit.three_d = journal!=null and journal.three_d
 	rng.seed = pack.layout_seed
 	seconds = pack.duration_sec
 	measure_tiers()
@@ -225,6 +227,14 @@ func build_land() -> void:
 		var kinds := [[11,15,5],[9,19,6],[0,3,14],[14,15,14]]
 		var deco := kit.illustration(region,kinds[region][i%3],rng.randf_range(1.3,2.4)*scenery)
 		deco.flip_h = rng.randf()>0.5
+		var solid := kit.solid_model(PropKit.NAMES[region][kinds[region][i%3]])
+		if solid:
+			PropKit.fit(solid,deco.region_rect.size.x*deco.pixel_size*0.5,deco.region_rect.size.y*deco.pixel_size)
+			solid.position += p
+			solid.rotation.y = rng.randf_range(-PI,PI)
+			add_child(solid)
+			deco.free()
+			continue
 		deco.position += p
 		add_child(deco)
 
