@@ -148,42 +148,6 @@ func lie_on_ground() -> void:
 func centroid() -> Vector3:
 	return global_transform*Vector3(0,height*0.39,0)
 
-# The painting is one flat card, so a tipping prop gets a stack of darker copies behind it, filling out its
-# silhouette into a solid shape with visible sides. They only exist while it is tipped.
-const SLABS := 8
-# How deep that solid is, as a share of the prop's half-width.
-const SLAB_DEPTH := 1.1
-var slabs: Array[Sprite3D] = []
-
-func thicken() -> void:
-	if not slabs.is_empty(): return
-	for i in SLABS:
-		var slab := Sprite3D.new()
-		slab.texture = model.texture
-		slab.region_enabled = true
-		slab.region_rect = model.region_rect
-		slab.pixel_size = model.pixel_size
-		slab.offset = model.offset
-		slab.flip_h = model.flip_h
-		slab.alpha_cut = model.alpha_cut
-		slab.texture_filter = model.texture_filter
-		slab.shaded = model.shaded
-		slab.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var shade := lerpf(0.62,0.38,float(i)/(SLABS-1))
-		slab.modulate = Color(shade,shade*0.92,shade*0.84)
-		add_child(slab)
-		slabs.append(slab)
-
-func show_slabs(on: bool) -> void:
-	if not on:
-		for slab in slabs: slab.visible = false
-		return
-	thicken()
-	var back := model.global_basis.z.normalized()*footprint*SLAB_DEPTH
-	for i in slabs.size():
-		slabs[i].visible = true
-		slabs[i].global_transform = Transform3D(model.global_basis,model.global_position-back*(i+1)/slabs.size())
-
 # At rest the painting faces the camera; once the body tips, the painting tips with it in 3D.
 func follow_tilt() -> void:
 	var up := global_basis.y.normalized()
@@ -193,12 +157,10 @@ func follow_tilt() -> void:
 			if motion: motion.set_instance_shader_parameter("face_camera",true)
 		model.scale = model_scale
 		place_art()
-		show_slabs(false)
 		return
 	model.billboard = BaseMaterial3D.BILLBOARD_DISABLED
 	if motion: motion.set_instance_shader_parameter("face_camera",false)
 	model.global_basis = lean()*get_viewport().get_camera_3d().global_basis
 	model.scale = model_scale
 	place_art()
-	show_slabs(true)
 

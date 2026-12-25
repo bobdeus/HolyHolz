@@ -7,18 +7,17 @@ signal steered
 const START_RADIUS := 0.055
 # Share of each size's pieces the hole must swallow before the next size fits. It rises with size, so the
 # hole grows quickly at first and then slows: the knee of the curve.
-const UNLOCK_SHARES := [0.10,0.14,0.19,0.25,0.31,0.38]
+const UNLOCK_SHARES := [0.11,0.15,0.19,0.23,0.27,0.31]
 # Largest growth one piece can give, as a share of the hole's width, so nothing makes it balloon.
-const MAX_STEP := 0.03
+const MAX_STEP := 0.02
 # How quickly the drawn hole widens toward its new size, per second.
 const WIDEN_RATE := 3.0
 # Each size lives in a ring whose radius is proportional to that size's typical piece, so the clearing
 # runs from crumbs at the centre to buildings at the edge, and every ring takes about as long to cross.
 const BAND_NEAR := 3.0
-const BAND_FAR := 10.0
 # Far more small things than big ones. Each ring is widened to hold its count at the same spacing.
 const BASE_COUNTS := [520,320,200,120,70,40,22]
-const RING_ROOM := 5.2
+const RING_ROOM := 7.0
 # Pieces up to this size are laid out in groups; bigger ones stand alone.
 const GROUPED_TIERS := 4
 const GROUP_SIZES := [Vector2i(10,26),Vector2i(7,16),Vector2i(5,10),Vector2i(3,6)]
@@ -52,6 +51,8 @@ var start_radius := START_RADIUS
 # Typical footprint of each size, measured from the kinds the clearing can use, before anything is planted.
 var tier_sizes: Array[float] = []
 var tier_kinds: Array = []
+var ring_inner: Array[float] = []
+var ring_outer: Array[float] = []
 var sun := DirectionalLight3D.new()
 var extent: float
 var total := 0
@@ -115,7 +116,8 @@ func _ready() -> void:
 	rng.seed = pack.layout_seed
 	seconds = pack.duration_sec
 	measure_tiers()
-	extent = tier_sizes[-1]*(ring_far(tier_sizes.size()-1)+1.0)*(1.0+(pack.columns-8)*0.03)
+	lay_rings()
+	extent = (ring_outer[-1]+tier_sizes[-1])*(1.0+(pack.columns-8)*0.03)
 	lot_mat.shader = preload("res://shaders/lot.gdshader")
 	lot_mat.set_shader_parameter("region",region)
 	lot_mat.set_shader_parameter("paving",Routes.color(region,0).lerp(Color("b39578"),0.47))
@@ -345,11 +347,11 @@ func set_growth_rates(footprints: Array) -> void:
 			growth_rates.append(growth_rates[tier-1]*0.5)
 			outgrown.append(INF)
 			break
-		var from: float = start_radius if tier==0 else size_marks[tier]/0.95
-		var to: float = maxf(size_marks[tier+1]/0.95,from*1.15)
-		# Sizes from the third up grow the hole more slowly still, so the big things take a while to reach.
-		var pace := 1.0 if tier<2 else 0.7
-		growth_rates.append(minf(MAX_STEP,pace*log(to/from)/maxf(footprints[tier].size()*UNLOCK_SHARES[tier],1.0)))
+		# Each size carries the hole on from where the last one left it, and always by a real step, even when
+		# two sizes are close together.
+		var from: float = start_radius if tier==0 else outgrown[tier-1]
+		var to: float = maxf(size_marks[tier+1]/0.95,from*1.6)
+		growth_rates.append(minf(MAX_STEP,log(to/from)/maxf(footprints[tier].size()*UNLOCK_SHARES[tier],1.0)))
 		outgrown.append(to)
 
 func arrange(count: int, spacing: float, tier: int) -> Array[Vector2]:
@@ -391,9 +393,18 @@ func arrange(count: int, spacing: float, tier: int) -> Array[Vector2]:
 func tier_count(tier: int) -> int:
 	return BASE_COUNTS[tier]+(pack.columns-8)*(1 if tier>=4 else BASE_COUNTS[tier]/12)
 
-# Outer edge of a size's ring, in that size's typical pieces: wide enough to hold all of them at their spacing.
-func ring_far(tier: int) -> float:
-	return maxf(BAND_FAR,sqrt(BAND_NEAR*BAND_NEAR+tier_count(tier)*RING_ROOM))
+# Each size gets its own ring, starting where the smaller size's ring ends, wide enough to hold all its pieces
+# at their spacing. Sizes don't mix: the hole eats its way outward through one size after another.
+func lay_rings() -> void:
+	ring_inner.clear()
+	ring_outer.clear()
+	var edge := 0.0
+	for tier in tier_sizes.size():
+		var size := tier_sizes[tier]
+		var inner := maxf(edge,size*BAND_NEAR)
+		ring_inner.append(inner)
+		edge = sqrt(inner*inner+tier_count(tier)*RING_ROOM*size*size)
+		ring_outer.append(edge)
 
 func find_patch(tier: int, footprint: float, index: int, count: int, phase: float, occupied: Array[Vector3]) -> Vector2:
 	var angle := phase+TAU*index/count
@@ -402,8 +413,8 @@ func find_patch(tier: int, footprint: float, index: int, count: int, phase: floa
 	for attempt in 32:
 		var a := angle+rng.randf_range(-0.5,0.5)*minf(1.0,(attempt+1.0)*TAU/count)
 		# Whole groups sit inside their band, which also keeps the hole's starting spot clear.
-		var near_edge := tier_sizes[tier]*BAND_NEAR+footprint
-		var r := rng.randf_range(near_edge,maxf(tier_sizes[tier]*ring_far(tier),near_edge+footprint))
+		var near_edge := ring_inner[tier]+footprint
+		var r := rng.randf_range(near_edge,maxf(ring_outer[tier]-footprint,near_edge+footprint))
 		# Keep a few groups of the first pickups close to where the hole starts.
 		if tier==0 and index%4==0: r = near_edge+rng.randf_range(0.0,tier_sizes[0]*3.0)
 		var dir := Vector2.from_angle(a)
@@ -581,9 +592,9 @@ func consume(prop: FieldProp) -> void:
 	near.erase(prop)
 	if prop.alive: creatures.erase(prop)
 	eaten += prop.clear_weight
-	# Once the hole has outgrown a size, its pieces are crumbs to it: their worth falls with the square of how
+	# Once the hole has outgrown a size, its pieces are crumbs to it: their worth falls with the cube of how
 	# far past it the hole is, so sweeping up hundreds of small things late on can't make it balloon.
-	growth_log += growth_rates[prop.tier]*minf(1.0,pow(outgrown[prop.tier]/target_radius,2.0))
+	growth_log += growth_rates[prop.tier]*minf(1.0,pow(outgrown[prop.tier]/target_radius,3.0))
 	target_radius = start_radius*exp(growth_log)
 	since_swallow = 0.0
 	guide_text = ""
