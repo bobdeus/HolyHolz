@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/bobdeus/HolyHolz/compare/v0.9.0...v0.10.0) (2026-12-25)
+
+
+### Features
+
+* optional 3D look with real models, alongside the painted look ([bb91415](https://github.com/bobdeus/HolyHolz/commit/bb914151df751be20c8b75a41cf408c8cba6b6a5))
+
 ## [0.9.0](https://github.com/bobdeus/HolyHolz/compare/v0.8.1...v0.9.0) (2026-12-25)
 
 
