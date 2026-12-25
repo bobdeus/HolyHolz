@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/bobdeus/HolyHolz/compare/v1.2.0...v1.3.0) (2026-12-25)
+
+
+### Features
+
+* realistic orchard tractor, cider mill, apricot and gooseberry models ([ce7da1a](https://github.com/bobdeus/HolyHolz/commit/ce7da1a1e1c4c00b85747f221953332af4e371c0))
+
 ## [1.2.0](https://github.com/bobdeus/HolyHolz/compare/v1.1.0...v1.2.0) (2026-12-25)
 
 
