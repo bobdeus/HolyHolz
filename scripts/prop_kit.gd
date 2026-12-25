@@ -157,7 +157,7 @@ const MODELS := {
 	"Apple tree":"res://assets/models/nature-kit/tree_oak.glb",
 	"Farm stand":"res://assets/models/fantasy-town-kit/stall-red.glb",
 	"Glasshouse":"res://assets/models/space-kit/hangar_roundGlass.glb",
-	"Cider mill":"res://assets/models/fantasy-town-kit/windmill.glb",
+	"Cider mill":"res://assets/models/fantasy-town-kit/watermill.glb",
 	"Bumblebee":"res://assets/models/cube-pets/animal-bee.glb",
 	"Cottontail":"res://assets/models/cube-pets/animal-bunny.glb",
 	"Mallard":"res://assets/models/cube-pets/animal-mallard.glb",
@@ -175,12 +175,26 @@ func solid_model(specimen: String) -> Node3D:
 	return model_scenes[specimen].instantiate()
 
 # Bounding box and convex outline of a model at its authored scale, worked out once per kind.
+var baked_hulls := {}
+
+# Convex pieces per model, baked by tools/bake_hulls.gd: a windmill's sails or a cart's wheels get their own
+# pieces instead of one shrink-wrap around the whole thing.
+func pieces_of(path: String) -> Array:
+	if baked_hulls.is_empty():
+		baked_hulls = JSON.parse_string(FileAccess.get_file_as_string("res://assets/models/hulls.json"))
+	var pieces: Array = []
+	for flat: Array in baked_hulls.get(path,[]):
+		var points := PackedVector3Array()
+		for i in range(0,flat.size(),3): points.append(Vector3(flat[i],flat[i+1],flat[i+2]))
+		pieces.append(points)
+	return pieces
+
 func outline(specimen: String) -> Dictionary:
 	if outlines.has(specimen): return outlines[specimen]
 	var solid := solid_model(specimen)
 	var box := AABB()
 	var first := true
-	var points := PackedVector3Array()
+	var whole := PackedVector3Array()
 	var stack: Array = [[solid,Transform3D.IDENTITY]]
 	while not stack.is_empty():
 		var item: Array = stack.pop_back()
@@ -192,21 +206,17 @@ func outline(specimen: String) -> Dictionary:
 			first = false
 			var convex: ConvexPolygonShape3D = node.mesh.create_convex_shape(true,true)
 			if convex:
-				for point in convex.points: points.append(to_root*point)
+				for point in convex.points: whole.append(to_root*point)
 		for child in node.get_children():
 			if child is Node3D: stack.append([child,to_root*child.transform])
 	solid.free()
-	# Keep the outermost points; that is what the hull is made of.
-	if points.size()>160:
-		var middle := box.get_center()
-		var sorted := Array(points)
-		sorted.sort_custom(func(a: Vector3,b: Vector3): return a.distance_squared_to(middle)>b.distance_squared_to(middle))
-		points = PackedVector3Array(sorted.slice(0,160))
-	outlines[specimen] = {box = box, points = points}
+	var pieces := pieces_of(MODELS.get(specimen,""))
+	if pieces.is_empty(): pieces = [whole]
+	outlines[specimen] = {box = box, pieces = pieces}
 	return outlines[specimen]
 
 # The model scaled so its wider horizontal half-width is the given footprint, standing on its base and
-# centred on the body, with a collision hull that matches it.
+# centred on the body, with collision pieces that match it.
 func solid_form(specimen: String, footprint: float) -> Dictionary:
 	var key := "%s@%f" % [specimen,footprint]
 	if forms.has(key): return forms[key]
@@ -215,14 +225,39 @@ func solid_form(specimen: String, footprint: float) -> Dictionary:
 	var scale := footprint/maxf(maxf(box.size.x,box.size.z)*0.5,0.0001)
 	var offset := Vector3(-box.get_center().x*scale,-box.position.y*scale,-box.get_center().z*scale)
 	var hull := PackedVector3Array()
-	for point: Vector3 in shape_of.points: hull.append(point*scale+offset)
-	var shape := ConvexPolygonShape3D.new()
-	shape.points = hull
+	var shapes: Array[ConvexPolygonShape3D] = []
+	for piece: PackedVector3Array in shape_of.pieces:
+		var points := PackedVector3Array()
+		for point in piece:
+			# The baked pieces are a close fit, not exact; none may reach below the model's base.
+			var at := point*scale+offset
+			points.append(Vector3(at.x,maxf(at.y,0.0),at.z))
+		hull.append_array(points)
+		var shape := ConvexPolygonShape3D.new()
+		shape.points = points
+		shapes.append(shape)
+	var scaled := AABB(box.position*scale+offset,box.size*scale)
 	forms[key] = {
-		scale = scale, offset = offset, hull = hull, shape = shape,
-		box = AABB(box.position*scale+offset,box.size*scale),
+		scale = scale, offset = offset, hull = hull, shapes = shapes, box = scaled,
 	}
+	var fits := fit_radii(hull,scaled.get_center().y)
+	forms[key].need = fits.max()
+	forms[key].need_end_first = fits.min()
 	return forms[key]
+
+# The hole each way up the object needs: standing, or resting on either side. Each is the widest the object
+# reaches from that axis. The largest is what it needs however it lands; the smallest is what it needs if
+# it happens to go in end-first.
+static func fit_radii(hull: PackedVector3Array, middle: float) -> Array[float]:
+	var upright := 0.0
+	var along_x := 0.0
+	var along_z := 0.0
+	for p in hull:
+		var y := p.y-middle
+		upright = maxf(upright,p.x*p.x+p.z*p.z)
+		along_x = maxf(along_x,y*y+p.z*p.z)
+		along_z = maxf(along_z,p.x*p.x+y*y)
+	return [sqrt(upright),sqrt(along_x),sqrt(along_z)]
 
 var sheets := {}
 var skins := {}

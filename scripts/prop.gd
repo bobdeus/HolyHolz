@@ -18,8 +18,10 @@ var gait: float
 var solid: Node3D
 var solid_player: AnimationPlayer
 var height: float
-# Half the narrower of the model's two horizontal widths: the gap it needs to drop through end-first.
-var girth: float
+# Radius of hole the model drops through however it lies, and the smaller one it can get through if it
+# goes in end-first.
+var need: float
+var need_end_first: float
 # Centre of the model's bounding box in the body's own space, which stands in for its centre of mass.
 var centre := Vector3.ZERO
 # Farthest any part can reach from the base centre, upright or toppled.
@@ -29,12 +31,12 @@ var falling := false
 var counted := false
 var shadow_index := 0
 
-func build(kit: PropKit, region: int, kind: int, size_tier: int) -> void:
+func build(kit: PropKit, region: int, kind: int, size_tier: int, size: float) -> void:
 	specimen = PropKit.NAMES[region][kind]
 	name = specimen.replace(" ","")
 	alive = CreatureMotion.SPECIES.has(specimen)
 	tier = size_tier
-	footprint = PropKit.footprint_of(specimen,tier)
+	footprint = size
 	points = PropKit.POINTS[tier]
 	volume = pow(footprint,3)
 	clear_weight = PropKit.CLEAR_WEIGHTS[tier]
@@ -45,13 +47,15 @@ func build(kit: PropKit, region: int, kind: int, size_tier: int) -> void:
 	add_child(solid)
 	var box: AABB = form.box
 	height = box.size.y
-	girth = minf(box.size.x,box.size.z)*0.5
+	need = form.need
+	need_end_first = form.need_end_first
 	centre = box.get_center()
 	span = maxf(maxf(box.size.x,box.size.z)*0.5*1.03,height*0.78)
 	hull = form.hull
-	var collider := CollisionShape3D.new()
-	collider.shape = form.shape
-	add_child(collider)
+	for shape: ConvexPolygonShape3D in form.shapes:
+		var collider := CollisionShape3D.new()
+		collider.shape = shape
+		add_child(collider)
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = centre
 	solid_player = solid.find_child("AnimationPlayer",true,false) as AnimationPlayer

@@ -10,6 +10,10 @@ const START_RADIUS := 0.055
 const UNLOCK_SHARES := [0.12,0.16,0.20,0.24,0.28,0.32]
 # Largest growth one piece can give, as a share of the hole's width, so nothing makes it balloon.
 const MAX_STEP := 0.02
+const OVERSIZE := 1.5
+const FINAL_SHARE := 0.5
+# How much too big a thing can be and still wake up to wedge and tip at the edge.
+const JAM_MARGIN := 1.15
 # How quickly the drawn hole widens toward its new size, per second.
 const WIDEN_RATE := 3.0
 # Each size lives in a ring whose radius is proportional to that size's typical piece, so the clearing
@@ -76,6 +80,8 @@ var growth_rates: Array[float] = []
 var outgrown: Array[float] = []
 # Typical footprint of each size in this clearing; the next size "fits" once its typical piece does.
 var size_marks: Array[float] = []
+# Kinds shrunk below their true size so the hole can take them; see measure_tiers.
+var size_caps := {}
 var fitting_tier := 0
 var new_size_left := 0.0
 var since_swallow := 0.0
@@ -148,16 +154,37 @@ func measure_tiers() -> void:
 		for kind: int in listed_kinds(tier):
 			if not pool.has(kind): pool.append(kind)
 	var names: Array = PropKit.NAMES[region]
-	pool.sort_custom(func(a: int,b: int): return PropKit.REAL_SIZES.get(names[a],0.0)<PropKit.REAL_SIZES.get(names[b],0.0))
+	# Sorted by the hole each needs at its real size, so a tall lighthouse counts as big even though its base
+	# is small.
+	var real_need := {}
+	for kind in pool: real_need[kind] = kit.solid_form(names[kind],PropKit.footprint_of(names[kind],0)).need
+	pool.sort_custom(func(a: int,b: int): return real_need[a]<real_need[b])
 	tier_kinds.clear()
 	tier_sizes.clear()
+	size_caps.clear()
 	var tiers := BASE_COUNTS.size()
 	for tier in tiers:
-		var kinds := pool.slice(tier*pool.size()/tiers,(tier+1)*pool.size()/tiers)
-		tier_kinds.append(kinds)
+		tier_kinds.append(pool.slice(tier*pool.size()/tiers,(tier+1)*pool.size()/tiers))
+	# The biggest things are shrunk to at most OVERSIZE times the typical big thing's fit, so the hole
+	# never has to balloon to take one odd giant.
+	var needs: Array[float] = []
+	for kind: int in tier_kinds[-1]:
+		needs.append(kit.solid_form(names[kind],PropKit.footprint_of(names[kind],tiers-1)).need)
+	var sorted := needs.duplicate()
+	sorted.sort()
+	var cap: float = sorted[sorted.size()/2]*OVERSIZE
+	for i in needs.size():
+		if needs[i]>cap:
+			var kind: int = tier_kinds[-1][i]
+			size_caps[kind] = PropKit.footprint_of(names[kind],tiers-1)*cap/needs[i]
+	for tier in tiers:
 		var sizes: Array[float] = []
-		for kind: int in kinds: sizes.append(PropKit.footprint_of(names[kind],tier))
+		for kind: int in tier_kinds[tier]: sizes.append(footprint_for(kind,tier))
+		sizes.sort()
 		tier_sizes.append(sizes[sizes.size()/2])
+
+func footprint_for(kind: int, tier: int) -> float:
+	return size_caps.get(kind,PropKit.footprint_of(PropKit.NAMES[region][kind],tier))
 
 func solid(mesh: Mesh, parent: Node3D, at: Vector3, material: Material) -> MeshInstance3D:
 	var obj := MeshInstance3D.new()
@@ -300,7 +327,7 @@ func plant() -> void:
 		for g in groups.size():
 			# One kind per group, so a group reads as a planted row or a pile rather than a jumble.
 			var kind: int = choices[(first+g)%choices.size()]
-			var footprint := PropKit.footprint_of(PropKit.NAMES[region][kind],tier)
+			var footprint := footprint_for(kind,tier)
 			var offsets := arrange(groups[g],footprint*3.3,tier)
 			var reach := footprint
 			for offset in offsets: reach = maxf(reach,offset.length()+footprint)
@@ -309,7 +336,7 @@ func plant() -> void:
 			for offset in offsets:
 				var pos := (center+offset).clamp(Vector2.ONE*(-extent+footprint),Vector2.ONE*(extent-footprint))
 				var prop := FieldProp.new()
-				prop.build(kit,region,kind,tier)
+				prop.build(kit,region,kind,tier,footprint)
 				prop.position = Vector3(pos.x,0.004,pos.y)
 				prop.rotation.y = rng.randf_range(-PI,PI)
 				prop.home = prop.position
@@ -326,7 +353,7 @@ func plant() -> void:
 				if prop.alive: creatures.append(prop)
 				update_shadow(prop)
 				total += prop.clear_weight
-				footprints[tier].append(prop.footprint)
+				footprints[tier].append(prop.need)
 	set_growth_rates(footprints)
 
 # Growth is a percentage of the hole's width per piece, the same for every piece in a ring, so swallowing
@@ -344,10 +371,17 @@ func set_growth_rates(footprints: Array) -> void:
 	radius = start_radius
 	target_radius = start_radius
 	resize_pit()
+	var biggest := 0.0
+	for sizes: Array in footprints:
+		if sizes.size()>0: biggest = maxf(biggest,sizes[-1])
 	for tier in footprints.size():
 		if tier+1>=footprints.size():
-			growth_rates.append(growth_rates[tier-1]*0.5)
-			outgrown.append(INF)
+			# The last size always carries the hole far enough to take the biggest thing in the clearing,
+			# after FINAL_SHARE of its pieces.
+			var from: float = outgrown[tier-1]
+			var final := maxf(biggest/0.9,from*1.3)
+			growth_rates.append(maxf(growth_rates[tier-1]*0.5,log(final/from)/maxf(footprints[tier].size()*FINAL_SHARE,1.0)))
+			outgrown.append(final)
 			break
 		# Each size carries the hole on from where the last one left it, and always by a real step, even when
 		# two sizes are close together.
@@ -470,6 +504,16 @@ func on_far(body: Node3D) -> void:
 		if body.centroid().y<0.0: consume(body)
 		else: body.settle.call_deferred()
 
+func inside_gap(prop: FieldProp, gap: float) -> bool:
+	var limit := gap*gap
+	var to_world := prop.global_transform
+	for point in prop.hull:
+		var p := to_world*point
+		var dx := p.x-hole.position.x
+		var dz := p.z-hole.position.z
+		if dx*dx+dz*dz>limit: return false
+	return true
+
 # The gap things can fall through. The Magnet boost widens it for a while.
 func opening() -> float:
 	return radius*(1.25 if magnet_left>0 else 1.0)
@@ -554,15 +598,16 @@ func _physics_process(dt: float) -> void:
 		if dist-prop.span>=shape.radius and prop.position.y>-0.01:
 			prop.settle()
 			continue
-		# Things far too big to go in stay put as solid scenery; anything that might tip, wedge or fall wakes up.
+		# Things too big to go in stay put as solid scenery, so the moving edge can't shove them along; anything
+		# that might tip, wedge or fall wakes up.
 		if prop.freeze:
-			if prop.girth>gap*1.6: continue
+			if prop.need_end_first>gap*JAM_MARGIN: continue
 			prop.loosen()
 		# Stand on the collar around the hole while it covers the whole prop, otherwise on open ground.
 		var mask := FieldProp.RIM_MASK if dist+prop.span*1.5<rim_outer else FieldProp.GROUND_MASK
-		var weight: Vector3 = prop.centroid()
-		var over_gap := Vector2(weight.x-hole.position.x,weight.z-hole.position.z).length()<gap
-		if prop.collision_mask==FieldProp.FALLING_MASK or (over_gap and prop.girth<gap and weight.y<prop.centre.y*0.95):
+		# It stops touching the rim only once every part of it is over the opening, so arms, sails and wheels
+		# that stick out still catch on the edge.
+		if prop.collision_mask==FieldProp.FALLING_MASK or (prop.need_end_first<gap and inside_gap(prop,gap*0.98)):
 			mask = FieldProp.FALLING_MASK
 		if prop.collision_mask!=mask: prop.collision_mask = mask
 		# Swallowed once its weight has dropped well into the shaft, however it got there.
@@ -613,7 +658,7 @@ func find_food() -> String:
 	var best := INF
 	for child in get_children():
 		var prop := child as FieldProp
-		if not prop or prop.falling or prop.girth>=opening()*0.95: continue
+		if not prop or prop.falling or prop.need>=opening()*0.95: continue
 		var dist := hole.position.distance_squared_to(prop.position)
 		if dist<best:
 			best = dist
