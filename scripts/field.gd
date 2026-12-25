@@ -71,6 +71,8 @@ var growth_log := 0.0
 var target_radius := 0.0
 # Growth paid per unit of swallowed volume, by size, worked out from how many pieces the clearing holds.
 var growth_rates: Array[float] = []
+# Hole radius at which each size has done its job (the next size fits); past it, its pieces count for less.
+var outgrown: Array[float] = []
 # Typical footprint of each size in this clearing; the next size "fits" once its typical piece does.
 var size_marks: Array[float] = []
 var fitting_tier := 0
@@ -329,6 +331,7 @@ func plant() -> void:
 # hole at half the rate of the one below it, so it eases off at the end instead of running away.
 func set_growth_rates(footprints: Array) -> void:
 	growth_rates.clear()
+	outgrown.clear()
 	size_marks.clear()
 	for sizes: Array in footprints:
 		sizes.sort()
@@ -340,10 +343,14 @@ func set_growth_rates(footprints: Array) -> void:
 	for tier in footprints.size():
 		if tier+1>=footprints.size():
 			growth_rates.append(growth_rates[tier-1]*0.5)
+			outgrown.append(INF)
 			break
 		var from: float = start_radius if tier==0 else size_marks[tier]/0.95
 		var to: float = maxf(size_marks[tier+1]/0.95,from*1.15)
-		growth_rates.append(minf(MAX_STEP,log(to/from)/maxf(footprints[tier].size()*UNLOCK_SHARES[tier],1.0)))
+		# Sizes from the third up grow the hole more slowly still, so the big things take a while to reach.
+		var pace := 1.0 if tier<2 else 0.7
+		growth_rates.append(minf(MAX_STEP,pace*log(to/from)/maxf(footprints[tier].size()*UNLOCK_SHARES[tier],1.0)))
+		outgrown.append(to)
 
 func arrange(count: int, spacing: float, tier: int) -> Array[Vector2]:
 	var offsets: Array[Vector2] = []
@@ -574,7 +581,9 @@ func consume(prop: FieldProp) -> void:
 	near.erase(prop)
 	if prop.alive: creatures.erase(prop)
 	eaten += prop.clear_weight
-	growth_log += growth_rates[prop.tier]
+	# Once the hole has outgrown a size, its pieces are crumbs to it: their worth falls with the square of how
+	# far past it the hole is, so sweeping up hundreds of small things late on can't make it balloon.
+	growth_log += growth_rates[prop.tier]*minf(1.0,pow(outgrown[prop.tier]/target_radius,2.0))
 	target_radius = start_radius*exp(growth_log)
 	since_swallow = 0.0
 	guide_text = ""
