@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/bobdeus/HolyHolz/compare/v0.8.1...v0.9.0) (2026-12-25)
+
+
+### Features
+
+* separate size rings, much slower growth, drop the stacked-image depth ([3fa96a0](https://github.com/bobdeus/HolyHolz/commit/3fa96a040094f6d92abf3b9f9795665a17632d5a))
+
 ## [0.8.1](https://github.com/bobdeus/HolyHolz/compare/v0.8.0...v0.8.1) (2026-12-25)
 
 
