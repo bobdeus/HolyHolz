@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/bobdeus/HolyHolz/compare/v0.7.0...v0.8.0) (2026-12-25)
+
+
+### Features
+
+* solid-looking falling objects, far more small pieces, gentler growth and longer timers ([0727ca1](https://github.com/bobdeus/HolyHolz/commit/0727ca1743cf291b43f6948d1a55ddef9c14f55c))
+
 ## [0.7.0](https://github.com/bobdeus/HolyHolz/compare/v0.6.0...v0.7.0) (2026-12-24)
 
 
