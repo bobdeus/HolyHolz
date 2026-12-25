@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.0.0](https://github.com/bobdeus/HolyHolz/compare/v0.10.0...v1.0.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* 3D models only, at true size with collision shaped like the model
+
+### Features
+
+* 3D models only, at true size with collision shaped like the model ([a1a7c51](https://github.com/bobdeus/HolyHolz/commit/a1a7c5150df47f0439aa7db039ad14211f2431c8))
+
 ## [0.10.0](https://github.com/bobdeus/HolyHolz/compare/v0.9.0...v0.10.0) (2026-12-25)
 
 
